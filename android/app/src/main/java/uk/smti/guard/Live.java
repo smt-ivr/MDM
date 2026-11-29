@@ -32,6 +32,16 @@ public final class Live {
     private volatile boolean stopped;
     private long backoff = 5000;
     private final android.os.Handler handler;
+    /** Tells the server every 45 s that the device is awake (answered by Cloudflare without waking the server). */
+    private final Runnable ping = new Runnable() {
+        @Override
+        public void run() {
+            WebSocket w = ws;
+            if (w != null && open) w.send("ping");
+            handler.removeCallbacks(this);
+            if (!stopped) handler.postDelayed(this, 45_000);
+        }
+    };
 
     public Live(Context c, android.os.Handler handler, Listener l) {
         this.ctx = c.getApplicationContext();
@@ -57,6 +67,8 @@ public final class Live {
             public void onOpen(WebSocket w, Response r) {
                 open = true;
                 backoff = 5000;
+                handler.removeCallbacks(ping);
+                handler.postDelayed(ping, 45_000);
             }
 
             @Override

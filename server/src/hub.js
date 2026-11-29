@@ -233,6 +233,7 @@ export class Hub extends DurableObject {
     }
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1], [d.id]);
+    pair[1].serializeAttachment({ at: Date.now() });
     this.sql.exec("UPDATE devices SET last_seen=? WHERE id=?", Date.now(), d.id);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
@@ -247,8 +248,25 @@ export class Hub extends DurableObject {
     }
   }
 
+  /** Live = an open socket that answered a "ping" in the last 100 seconds (a sleeping car unit stops pinging). */
   connected(id) {
-    return this.ctx.getWebSockets(id).length > 0;
+    const now = Date.now();
+    for (const ws of this.ctx.getWebSockets(id)) {
+      const ping = this.ctx.getWebSocketAutoResponseTimestamp(ws);
+      const at = (ws.deserializeAttachment() || {}).at || 0;
+      if (Math.max(ping ? ping.getTime() : 0, at) > now - 100 * 1000) return true;
+    }
+    return false;
+  }
+
+  pokeAll() {
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send("sync");
+      } catch {
+        // closed
+      }
+    }
   }
 
   poke(id) {
@@ -525,6 +543,7 @@ export class Hub extends DurableObject {
        ON CONFLICT(version_code) DO UPDATE SET version_name=excluded.version_name, size=excluded.size, sha256=excluded.sha256, notes=excluded.notes, created_at=excluded.created_at`,
       r.versionCode, clip(r.versionName, 30), r.size, r.sha256, clip(r.notes, 500), Date.now()
     );
+    this.pokeAll(); // devices check for the new version right away
     return { ok: true };
   }
 
@@ -545,6 +564,7 @@ export class Hub extends DurableObject {
       this.setSetting("auto_publish", "0");
       this.setSetting("published_version", versionCode | 0);
     }
+    this.pokeAll();
     return { ok: true };
   }
 
