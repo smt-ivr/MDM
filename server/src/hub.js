@@ -2,22 +2,54 @@ import { DurableObject } from "cloudflare:workers";
 
 /** Restrictions a new device starts with. The admin can change them per device. */
 export const DEFAULT_POLICY = {
+  // apps
   approve_new: true, // apps installed after approval stay hidden until the admin allows them
+  block_unknown_sources: false, // installing APK files at all
+  block_uninstall: false, // removing apps
+  block_apps_control: false, // force stop / clear data of other apps
+  kiosk_pkg: "", // lock the screen to one app
+  // system
   block_dev: true, // developer options and ADB
   block_reset: true, // factory reset from settings
   block_safe_boot: true,
   block_add_user: true,
-  block_unknown_sources: false, // installing APK files at all
-  block_apps_control: false, // force stop / clear data of other apps
-  block_uninstall: false, // removing apps
+  block_network_reset: false,
+  block_date_time: false,
+  block_locale: false,
+  block_status_bar: false,
+  no_lock_screen: true, // no keyguard: the screen comes back straight to the app
+  // network
+  wifi_off: false, // keep Wi-Fi turned off
+  block_wifi_toggle: false, // turning Wi-Fi on/off (Android 13+)
   block_wifi_config: false, // changing Wi-Fi networks
+  block_add_wifi: false, // adding new networks (Android 13+)
+  wifi_allowed: "", // only these networks, comma separated (Android 13+)
+  block_tethering: false, // hotspot
+  block_mobile_config: false,
+  block_airplane: false,
+  // vpn / filtering
+  vpn_pkg: "", // always-on VPN app
+  vpn_lockdown: false, // no internet without that VPN
+  block_vpn_config: false,
+  private_dns: "", // DNS filtering host (Private DNS)
+  proxy: "", // host:port
+  // hardware
   block_bluetooth: false,
+  block_bt_sharing: false,
   block_camera: false,
   block_screenshot: false,
   block_usb_file: false, // file transfer over USB
-  block_date_time: false, // changing date and time
+  block_usb_media: false, // USB sticks and memory cards
+  block_volume: false,
+  block_brightness: false,
+  block_sms: false,
+  block_calls: false,
+  // location
+  track_location: true,
   block_location_config: false, // turning location off
 };
+
+const POLICY_STRINGS = ["kiosk_pkg", "wifi_allowed", "vpn_pkg", "private_dns", "proxy"];
 
 const ONLINE_MS = 3 * 60 * 1000;
 
@@ -102,9 +134,26 @@ export class Hub extends DurableObject {
         sha256 TEXT,
         created_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS locations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        device_id TEXT NOT NULL,
+        lat REAL, lng REAL, acc REAL, speed REAL,
+        at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS locations_dev ON locations(device_id, at);
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
       CREATE TABLE IF NOT EXISTS login_fail (key TEXT PRIMARY KEY, count INTEGER, since INTEGER);
     `);
+    // Columns added after the first version.
+    for (const col of ["info TEXT", "loc TEXT"]) {
+      try {
+        this.sql.exec("ALTER TABLE devices ADD COLUMN " + col);
+      } catch {
+        // already there
+      }
+    }
+    // Devices answer "ping" without waking this object.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
   // ---------- helpers ----------
@@ -167,6 +216,51 @@ export class Hub extends DurableObject {
     this.sql.exec("DELETE FROM login_fail WHERE key=?", "ip:" + ip);
   }
 
+  // ---------- live connection to devices ----------
+
+  /** WebSocket from a device: the server tells it "sync" the moment something changes. */
+  async fetch(req) {
+    if (req.headers.get("upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
+    const auth = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+    const d = await this.authDevice(req.headers.get("x-device-id"), auth);
+    if (!d) return new Response("unauthorized", { status: 401 });
+    for (const old of this.ctx.getWebSockets(d.id)) {
+      try {
+        old.close(1000, "replaced");
+      } catch {
+        // gone
+      }
+    }
+    const pair = new WebSocketPair();
+    this.ctx.acceptWebSocket(pair[1], [d.id]);
+    this.sql.exec("UPDATE devices SET last_seen=? WHERE id=?", Date.now(), d.id);
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  webSocketMessage() {}
+
+  webSocketClose(ws, code) {
+    try {
+      ws.close(code === 1005 ? 1000 : code, "bye");
+    } catch {
+      // already closed
+    }
+  }
+
+  connected(id) {
+    return this.ctx.getWebSockets(id).length > 0;
+  }
+
+  poke(id) {
+    for (const ws of this.ctx.getWebSockets(id)) {
+      try {
+        ws.send("sync");
+      } catch {
+        // closed
+      }
+    }
+  }
+
   // ---------- device API ----------
 
   async register(body, ip) {
@@ -216,6 +310,20 @@ export class Hub extends DurableObject {
       now, ip, body.versionCode | 0, clip(body.versionName, 30), body.isOwner ? 1 : 0, clip(body.error, 500), d.id
     );
 
+    if (body.info && typeof body.info === "object") {
+      this.sql.exec("UPDATE devices SET info=? WHERE id=?", JSON.stringify(body.info).slice(0, 2000), d.id);
+    }
+    const loc = body.location;
+    if (loc && typeof loc.lat === "number" && typeof loc.lng === "number") {
+      const at = Math.min(Number(loc.time) || now, now);
+      this.sql.exec("UPDATE devices SET loc=? WHERE id=?", JSON.stringify({ lat: loc.lat, lng: loc.lng, acc: loc.acc, speed: loc.speed, at }), d.id);
+      const last = this.one("SELECT at FROM locations WHERE device_id=? ORDER BY at DESC LIMIT 1", d.id);
+      if (!last || at > last.at) {
+        this.sql.exec("INSERT INTO locations(device_id,lat,lng,acc,speed,at) VALUES(?,?,?,?,?,?)", d.id, loc.lat, loc.lng, Number(loc.acc) || null, Number(loc.speed) || null, at);
+        this.sql.exec("DELETE FROM locations WHERE device_id=? AND at < ?", d.id, now - 7 * 86400 * 1000);
+      }
+    }
+
     // Results of commands the device ran.
     for (const r of Array.isArray(body.results) ? body.results.slice(0, 50) : []) {
       this.sql.exec(
@@ -245,7 +353,7 @@ export class Hub extends DurableObject {
     }
 
     const fresh = this.one("SELECT * FROM devices WHERE id=?", d.id);
-    const res = { status: fresh.status, name: fresh.name, needApps, interval: 60 };
+    const res = { status: fresh.status, name: fresh.name, needApps, interval: this.connected(d.id) ? 300 : 60 };
 
     if (fresh.status === "active") {
       const policy = { ...DEFAULT_POLICY, ...JSON.parse(fresh.policy) };
@@ -315,7 +423,7 @@ export class Hub extends DurableObject {
       FROM devices d ORDER BY (d.status='pending') DESC, d.name`);
     const rel = this.publishedRelease();
     return {
-      devices: rows.map((r) => ({ ...r, online: !!r.last_seen && now - r.last_seen < ONLINE_MS })),
+      devices: rows.map((r) => ({ ...r, online: this.connected(r.id) || (!!r.last_seen && now - r.last_seen < ONLINE_MS), live: this.connected(r.id) })),
       published: rel ? { versionCode: rel.version_code, versionName: rel.version_name } : null,
     };
   }
@@ -325,22 +433,28 @@ export class Hub extends DurableObject {
     if (!d) return null;
     delete d.token_hash;
     d.policy = { ...DEFAULT_POLICY, ...JSON.parse(d.policy) };
-    d.online = !!d.last_seen && Date.now() - d.last_seen < ONLINE_MS;
+    d.live = this.connected(id);
+    d.online = d.live || (!!d.last_seen && Date.now() - d.last_seen < ONLINE_MS);
+    d.info = d.info ? JSON.parse(d.info) : null;
+    d.loc = d.loc ? JSON.parse(d.loc) : null;
+    const track = this.all("SELECT lat, lng, at FROM locations WHERE device_id=? AND at > ? ORDER BY at", id, Date.now() - 86400 * 1000);
     const apps = this.all(
       "SELECT pkg, label, system, launcher, state, installed, first_seen FROM apps WHERE device_id=? ORDER BY installed DESC, launcher DESC, label COLLATE NOCASE",
       id
     );
     const commands = this.all("SELECT * FROM commands WHERE device_id=? ORDER BY id DESC LIMIT 20", id);
-    return { device: d, apps, commands };
+    return { device: d, apps, commands, track };
   }
 
   approve(id) {
     const r = this.sql.exec("UPDATE devices SET status='active', approved_at=? WHERE id=? AND status!='active'", Date.now(), id);
+    this.poke(id);
     return { ok: r.rowsWritten > 0 };
   }
 
   reject(id) {
     this.sql.exec("UPDATE devices SET status='rejected' WHERE id=?", id);
+    this.poke(id);
     return { ok: true };
   }
 
@@ -348,6 +462,7 @@ export class Hub extends DurableObject {
     name = clip(name, 60);
     if (!name) return { error: "שם ריק" };
     this.sql.exec("UPDATE devices SET name=? WHERE id=?", name, id);
+    this.poke(id);
     return { ok: true };
   }
 
@@ -355,8 +470,12 @@ export class Hub extends DurableObject {
     const d = this.one("SELECT policy FROM devices WHERE id=?", id);
     if (!d) return { error: "not found" };
     const p = { ...DEFAULT_POLICY, ...JSON.parse(d.policy) };
-    for (const k of Object.keys(DEFAULT_POLICY)) if (k in patch) p[k] = !!patch[k];
+    for (const k of Object.keys(DEFAULT_POLICY)) {
+      if (!(k in patch)) continue;
+      p[k] = POLICY_STRINGS.includes(k) ? (clip(patch[k], 500) || "").trim() : !!patch[k];
+    }
     this.sql.exec("UPDATE devices SET policy=? WHERE id=?", JSON.stringify(p), id);
+    this.poke(id);
     return { ok: true, policy: p };
   }
 
@@ -365,11 +484,12 @@ export class Hub extends DurableObject {
     for (const pkg of pkgs.slice(0, 2000)) {
       this.sql.exec("UPDATE apps SET state=? WHERE device_id=? AND pkg=?", state, id, String(pkg));
     }
+    this.poke(id);
     return { ok: true };
   }
 
   addCommand(id, type, args) {
-    if (!["lock", "reboot", "message", "release", "refresh", "install", "uninstall", "launch", "clear_data"].includes(type)) return { error: "bad command" };
+    if (!["lock", "wake", "reboot", "message", "release", "refresh", "install", "uninstall", "launch", "clear_data", "locate", "add_wifi", "remove_wifi"].includes(type)) return { error: "bad command" };
     if (type === "install") {
       const f = this.one("SELECT * FROM library WHERE id=?", String(args && args.file));
       if (!f) return { error: "הקובץ לא נמצא" };
@@ -386,6 +506,7 @@ export class Hub extends DurableObject {
       "INSERT INTO commands(device_id,type,args,created_at) VALUES(?,?,?,?)",
       id, type, args ? JSON.stringify(args) : null, Date.now()
     );
+    this.poke(id);
     return { ok: true };
   }
 

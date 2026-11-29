@@ -15,6 +15,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.SystemClock;
+import android.location.Location;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -29,6 +30,10 @@ public class AgentService extends Service {
 
     private HandlerThread thread;
     private Handler handler;
+    private Live live;
+    private volatile Location lastLoc;
+    private volatile Location sentLoc;
+    private boolean locTypeOn;
     private long interval = 60_000;
     private volatile boolean quickNext;
     private final Runnable loop = new Runnable() {
@@ -91,14 +96,8 @@ public class AgentService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        Notification n = new Notification.Builder(this, App.CH_AGENT)
-                .setSmallIcon(R.drawable.ic_notify)
-                .setContentTitle("המכשיר מנוהל")
-                .setOngoing(true)
-                .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
-                .build();
-        if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-        else startForeground(NOTE_ID, n);
+        Notification n = note();
+        foreground(n);
 
         thread = new HandlerThread("agent");
         thread.start();
@@ -111,9 +110,75 @@ public class AgentService extends Service {
         f.addDataScheme("package");
         registerReceiver(packages, f);
 
+        live = new Live(this, handler, () -> {
+            handler.removeCallbacks(loop);
+            handler.post(loop);
+        });
+
         // Enforce the last known policy right away, even before the server answers.
-        handler.post(() -> Owner.apply(this, Prefs.policy(this)));
+        handler.post(() -> {
+            Owner.apply(this, Prefs.policy(this));
+            String kiosk = Prefs.get(this, "kiosk");
+            if (kiosk != null) Owner.startKiosk(this, kiosk);
+            afterPolicy();
+        });
         handler.post(loop);
+    }
+
+    private Notification note() {
+        return new Notification.Builder(this, App.CH_AGENT)
+                .setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle("המכשיר מנוהל")
+                .setOngoing(true)
+                .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
+                .build();
+    }
+
+    /** Foreground with the location type only once the location permission is there (otherwise Android refuses). */
+    private void foreground(Notification n) {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
+                if (DeviceInfo.canLocate(this)) {
+                    type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
+                    locTypeOn = true;
+                }
+                startForeground(NOTE_ID, n, type);
+            } else {
+                startForeground(NOTE_ID, n);
+            }
+        } catch (Exception e) {
+            locTypeOn = false;
+            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            else startForeground(NOTE_ID, n);
+        }
+    }
+
+    /** Starts or stops following the location according to the policy. */
+    private void afterPolicy() {
+        try {
+            JSONObject p = Prefs.policy(this);
+            boolean track = p != null && p.optBoolean("track_location", true) && DeviceInfo.canLocate(this);
+            if (track) {
+                if (!locTypeOn) foreground(note());
+                if (lastLoc == null) lastLoc = DeviceInfo.last(this);
+                DeviceInfo.startTracking(this, thread.getLooper(), this::onLocation);
+            } else {
+                DeviceInfo.stopTracking(this);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void onLocation(Location l) {
+        if (l == null) return;
+        lastLoc = l;
+        Location s = sentLoc;
+        // Report soon when the car moved 100 m or 3 minutes passed.
+        if (s == null || s.distanceTo(l) > 100 || l.getTime() - s.getTime() > 180_000) {
+            handler.removeCallbacks(loop);
+            handler.postDelayed(loop, 1000);
+        }
     }
 
     @Override
@@ -131,6 +196,8 @@ public class AgentService extends Service {
             unregisterReceiver(packages);
         } catch (Exception ignored) {
         }
+        if (live != null) live.stop();
+        DeviceInfo.stopTracking(this);
         if (thread != null) thread.quitSafely();
         super.onDestroy();
     }
@@ -149,6 +216,7 @@ public class AgentService extends Service {
             sync();
             Prefs.putLong(this, "last_sync", System.currentTimeMillis());
             Prefs.put(this, "last_error", null);
+            if (live != null) live.ensure();
         } catch (Net.HttpError e) {
             if (e.code == 401) Prefs.put(this, "token", null); // removed from the panel: register again
             Prefs.put(this, "last_error", e.getMessage());
@@ -189,6 +257,9 @@ public class AgentService extends Service {
         if (applyErr != null) b.put("error", applyErr);
         JSONArray results = Prefs.takeResults(this);
         b.put("results", results);
+        b.put("info", DeviceInfo.info(this));
+        Location loc = lastLoc;
+        if (loc != null && loc != sentLoc) b.put("location", DeviceInfo.toJson(loc));
 
         JSONObject r;
         try {
@@ -197,6 +268,7 @@ public class AgentService extends Service {
             Prefs.restoreResults(this, results);
             throw e;
         }
+        if (loc != null) sentLoc = loc;
         if (sendApps) {
             Prefs.put(this, "sent_apps_hash", hash);
             Prefs.put(this, "force_apps", null);
@@ -216,18 +288,31 @@ public class AgentService extends Service {
             return;
         }
 
+        // The update comes first and on its own, so a problem elsewhere never blocks fixing the app.
+        JSONObject upd = r.optJSONObject("update");
+        if (upd != null) selfUpdate(upd);
+
         JSONObject policy = r.optJSONObject("policy");
         if (policy != null) {
             Prefs.put(this, "policy", policy.toString());
             Prefs.clearTemp(this);
-            Prefs.put(this, "apply_error", Owner.apply(this, policy));
+            try {
+                Prefs.put(this, "apply_error", Owner.apply(this, policy));
+            } catch (Throwable t) {
+                Prefs.put(this, "apply_error", "apply: " + t);
+            }
+            afterPolicy();
         }
 
         JSONArray cmds = r.optJSONArray("commands");
-        if (cmds != null) for (int i = 0; i < cmds.length(); i++) runCommand(cmds.getJSONObject(i));
-
-        JSONObject upd = r.optJSONObject("update");
-        if (upd != null) selfUpdate(upd);
+        if (cmds != null) {
+            for (int i = 0; i < cmds.length(); i++) {
+                try {
+                    runCommand(cmds.getJSONObject(i));
+                } catch (Throwable ignored) {
+                }
+            }
+        }
     }
 
     private void runCommand(JSONObject cmd) {
@@ -243,6 +328,29 @@ public class AgentService extends Service {
             switch (type) {
                 case "lock":
                     dpm.lockNow();
+                    out = "המסך כובה. להדלקה: \"הדלקת מסך\"";
+                    break;
+                case "wake":
+                    WakeActivity.wake(this);
+                    break;
+                case "locate": {
+                    Location l = DeviceInfo.last(this);
+                    if (l != null) onLocation(l);
+                    DeviceInfo.fresh(this, fresh -> handler.post(() -> {
+                        lastLoc = fresh;
+                        sentLoc = null;
+                        handler.removeCallbacks(loop);
+                        handler.post(loop);
+                    }));
+                    out = DeviceInfo.canLocate(this) ? "מאתר…" : "אין הרשאת מיקום";
+                    ok = DeviceInfo.canLocate(this);
+                    break;
+                }
+                case "add_wifi":
+                    out = Wifi.add(this, args.optString("ssid"), args.optString("password"));
+                    break;
+                case "remove_wifi":
+                    out = Wifi.remove(this, args.optString("ssid"));
                     break;
                 case "reboot":
                     report(id, true, "מפעיל מחדש");

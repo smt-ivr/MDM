@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ניהול מכשירים</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
 :root{--bg:#f3f5f8;--card:#fff;--text:#1b1f24;--muted:#5d6876;--line:#e1e6ed;--blue:#1f4e79;--blue2:#2c6aa3;--green:#1e7b34;--amber:#b26a00;--red:#b3261e;--chip:#eef2f7}
 @media (prefers-color-scheme:dark){:root{--bg:#12161c;--card:#1b2129;--text:#e8ecf1;--muted:#9aa6b4;--line:#2c3540;--blue:#7fb2e5;--blue2:#9cc4ec;--green:#5fc27a;--amber:#e3a447;--red:#ef7a72;--chip:#252d37}}
@@ -70,6 +72,16 @@ th{color:var(--muted);font-weight:500;font-size:13px}
 .empty{padding:26px;text-align:center;color:var(--muted)}
 .login{max-width:340px;margin:12vh auto}
 .ok{color:var(--green)}.bad{color:var(--red)}
+#map{height:340px;border-radius:10px;border:1px solid var(--line);margin:10px 0;z-index:0}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin-top:8px}
+.kv div{background:var(--chip);border-radius:9px;padding:8px 10px}
+.kv b{display:block;font-size:12px;color:var(--muted);font-weight:500}
+.sec{font-weight:600;color:var(--blue);margin:18px 0 2px;font-size:14px}
+.sec:first-child{margin-top:0}
+.field{padding:10px 0;border-bottom:1px solid var(--line)}
+.field .row input,.field .row select{flex:1;min-width:140px}
+select{padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--text);font:inherit}
+.live{color:var(--green);font-size:13px}
 @media (max-width:600px){main{padding:12px}.hide-sm{display:none}header{flex-wrap:wrap;padding:10px 12px;gap:6px}header h1{font-size:17px}nav{order:3;width:100%;overflow-x:auto}nav button{padding:7px 10px;white-space:nowrap}#logout{display:inline-flex;padding:5px 10px;font-size:13px}}
 </style>
 </head>
@@ -192,20 +204,50 @@ async function renderDevices() {
 
 // ---------- one device ----------
 var POLICY = [
+  ["sec", "אפליקציות"],
   ["approve_new", "אפליקציה חדשה חסומה עד שאאשר", "כל התקנה חדשה מוסתרת ומופיעה כאן כממתינה"],
+  ["block_unknown_sources", "חסימת התקנת קובצי APK", "גם לא יהיה אפשר להתקין דברים כדי לבקש אישור"],
+  ["block_uninstall", "חסימת הסרת אפליקציות", ""],
+  ["block_apps_control", "חסימת עצירה/ניקוי נתונים של אפליקציות", ""],
+  ["kiosk_pkg", "מצב קיוסק: רק אפליקציה אחת על המסך", "המסך ננעל על האפליקציה שתבחר. לביטול בחר \"ללא\"", "app"],
+  ["sec", "מערכת"],
+  ["no_lock_screen", "בלי מסך נעילה", "אחרי כיבוי המסך הוא חוזר ישר לפעולה"],
   ["block_dev", "חסימת אפשרויות מפתחים וניפוי באגים", "מונע עקיפה של החסימה דרך ADB"],
   ["block_reset", "חסימת איפוס להגדרות יצרן", ""],
   ["block_safe_boot", "חסימת מצב בטוח", ""],
   ["block_add_user", "חסימת הוספת משתמשים", ""],
-  ["block_unknown_sources", "חסימת התקנת קובצי APK", "גם לא יהיה אפשר להתקין דברים כדי לבקש אישור"],
-  ["block_uninstall", "חסימת הסרת אפליקציות", ""],
-  ["block_apps_control", "חסימת עצירה/ניקוי נתונים של אפליקציות", ""],
-  ["block_wifi_config", "חסימת שינוי רשתות Wi‑Fi", ""],
+  ["block_network_reset", "חסימת איפוס הגדרות רשת", ""],
+  ["block_date_time", "חסימת שינוי תאריך ושעה", ""],
+  ["block_locale", "חסימת שינוי שפה", ""],
+  ["block_status_bar", "חסימת שורת ההתראות", "אי אפשר למשוך את שורת ההתראות למטה"],
+  ["sec", "Wi‑Fi ורשת"],
+  ["wifi_allowed", "רק רשתות Wi‑Fi אלו מותרות", "שמות רשתות מופרדים בפסיק. ריק = הכול מותר (אנדרואיד 13+)", "text"],
+  ["block_add_wifi", "חסימת הוספת רשתות Wi‑Fi חדשות", "אנדרואיד 13+"],
+  ["block_wifi_config", "חסימת כל שינוי בהגדרות Wi‑Fi", ""],
+  ["block_wifi_toggle", "חסימת הדלקה/כיבוי של Wi‑Fi", "אנדרואיד 13+"],
+  ["wifi_off", "כיבוי Wi‑Fi", "זהירות: אם המכשיר מקבל אינטרנט רק מ‑Wi‑Fi, הוא יתנתק מהממשק ותוכל לשחרר אותו רק עם קוד השחרור", "danger"],
+  ["block_tethering", "חסימת נקודה חמה", ""],
+  ["block_mobile_config", "חסימת הגדרות רשת סלולרית", ""],
+  ["block_airplane", "חסימת מצב טיסה", ""],
+  ["sec", "VPN וסינון"],
+  ["private_dns", "DNS מסנן (Private DNS)", "כתובת שרת DNS מסנן, למשל family.cloudflare-dns.com. ריק = ללא", "text"],
+  ["vpn_pkg", "VPN קבוע", "אפליקציית VPN שתפעל תמיד (צריך להתקין אותה קודם)", "app"],
+  ["vpn_lockdown", "בלי אינטרנט בלי ה‑VPN", "אם ה‑VPN נופל, אין גלישה בכלל"],
+  ["block_vpn_config", "חסימת שינוי הגדרות VPN", ""],
+  ["proxy", "פרוקסי", "host:port. ריק = ללא", "text"],
+  ["sec", "חומרה"],
   ["block_bluetooth", "חסימת בלוטות'", "שים לב: ברכב זה מנתק גם את הטלפון"],
+  ["block_bt_sharing", "חסימת שיתוף קבצים בבלוטות'", ""],
+  ["block_usb_media", "חסימת דיסק‑און‑קי וכרטיסי זיכרון", ""],
+  ["block_usb_file", "חסימת העברת קבצים ב‑USB", ""],
   ["block_camera", "חסימת מצלמה", ""],
   ["block_screenshot", "חסימת צילומי מסך", ""],
-  ["block_usb_file", "חסימת העברת קבצים ב‑USB", ""],
-  ["block_date_time", "חסימת שינוי תאריך ושעה", ""],
+  ["block_volume", "חסימת שינוי עוצמת שמע", ""],
+  ["block_brightness", "חסימת שינוי בהירות", ""],
+  ["block_sms", "חסימת SMS", ""],
+  ["block_calls", "חסימת שיחות יוצאות", ""],
+  ["sec", "מיקום"],
+  ["track_location", "מעקב מיקום", "המיקום נשלח לממשק בכל תזוזה, והמיקום מודלק אוטומטית"],
   ["block_location_config", "חסימת כיבוי מיקום", ""]
 ];
 
@@ -216,11 +258,11 @@ async function renderDevice() {
   var head = '<div class="card"><div class="row"><span class="dot ' + (d.online ? "on" : "") + '"></span><h2 class="grow" style="margin:0">' + h(d.name) +
     ' <span class="tag ' + h(d.status) + '">' + h(STATUS[d.status] || d.status) + '</span></h2><button class="b" id="rename">שינוי שם</button></div>' +
     '<div class="muted" style="margin-top:6px">' + h([d.manufacturer, d.model].filter(Boolean).join(" ")) + " · אנדרואיד " + h(d.android) + " · גרסת אפליקציה " + h(d.version_name || "?") +
-    " · נראה " + ago(d.last_seen) + " · " + (d.is_owner ? '<span class="ok">מנהל מכשיר</span>' : '<span class="bad">לא מנהל מכשיר</span>') + "</div>" +
+    (d.live ? ' · <span class="live">● מחובר בזמן אמת</span>' : " · נראה " + ago(d.last_seen)) + " · " + (d.is_owner ? '<span class="ok">מנהל מכשיר</span>' : '<span class="bad">לא מנהל מכשיר</span>') + "</div>" +
     (d.last_error ? '<div class="bad" style="margin-top:6px;font-size:13px">שגיאה מהמכשיר: ' + h(d.last_error) + "</div>" : "") +
     (d.status === "pending" ? '<div class="row" style="margin-top:12px"><button class="b g" id="approve">אישור המכשיר</button><button class="b r" id="reject">דחייה</button></div>' : "") +
     "</div>";
-  var tabs = [["apps", "אפליקציות"], ["policy", "הגבלות"], ["actions", "פעולות"], ["install", "התקנה מרחוק"], ["log", "היסטוריה"]];
+  var tabs = [["apps", "אפליקציות"], ["policy", "הגבלות"], ["info", "מיקום ומידע"], ["actions", "פעולות"], ["install", "התקנה מרחוק"], ["log", "היסטוריה"]];
   var body = '<div class="card"><div class="tabs">' + tabs.map(function (t) { return '<button data-tab="' + t[0] + '" class="' + (S.tab === t[0] ? "on" : "") + '">' + t[1] + "</button>"; }).join("") + "</div>" +
     '<div id="tabbody"></div></div>';
   $("app").innerHTML = shell(head + body);
@@ -232,7 +274,7 @@ async function renderDevice() {
   };
   if ($("approve")) $("approve").onclick = async function () { await api("/devices/" + d.id + "/approve", { body: {} }); toast("אושר"); renderDevice(); };
   if ($("reject")) $("reject").onclick = async function () { if (!confirm("לדחות?")) return; await api("/devices/" + d.id + "/reject", { body: {} }); renderDevice(); };
-  ({ apps: tabApps, policy: tabPolicy, actions: tabActions, install: tabInstall, log: tabLog })[S.tab]();
+  ({ apps: tabApps, policy: tabPolicy, info: tabInfo, actions: tabActions, install: tabInstall, log: tabLog })[S.tab]();
 }
 
 function tabApps() {
@@ -291,27 +333,102 @@ async function bulk(state) {
 
 function tabPolicy() {
   var p = S.data.device.policy;
-  $("tabbody").innerHTML = POLICY.map(function (x) {
-    return '<div class="switch"><div><div>' + h(x[1]) + "</div>" + (x[2] ? '<div class="muted">' + h(x[2]) + "</div>" : "") +
-      '</div><label class="tg"><input type="checkbox" data-k="' + x[0] + '"' + (p[x[0]] ? " checked" : "") + "><span></span></label></div>";
-  }).join("");
+  var apps = S.data.apps.filter(function (a) { return a.installed && (a.launcher || !a.system); });
+  var html = "";
+  POLICY.forEach(function (x) {
+    if (x[0] === "sec") { html += '<div class="sec">' + h(x[1]) + "</div>"; return; }
+    var desc = x[2] ? '<div class="muted"' + (x[3] === "danger" ? ' style="color:var(--red)"' : "") + ">" + h(x[2]) + "</div>" : "";
+    if (x[3] === "text") {
+      html += '<div class="field"><div>' + h(x[1]) + "</div>" + desc + '<div class="row" style="margin-top:6px"><input type="text" dir="ltr" data-t="' + x[0] + '" value="' + h(p[x[0]] || "") + '"><button class="b" data-save="' + x[0] + '">שמירה</button></div></div>';
+    } else if (x[3] === "app") {
+      var opts = '<option value="">ללא</option>' + apps.map(function (a) { return '<option value="' + h(a.pkg) + '"' + (p[x[0]] === a.pkg ? " selected" : "") + ">" + h(a.label || a.pkg) + "</option>"; }).join("");
+      if (p[x[0]] && !apps.some(function (a) { return a.pkg === p[x[0]]; })) opts += '<option selected value="' + h(p[x[0]]) + '">' + h(p[x[0]]) + "</option>";
+      html += '<div class="field"><div>' + h(x[1]) + "</div>" + desc + '<div class="row" style="margin-top:6px"><select data-sel="' + x[0] + '">' + opts + "</select></div></div>";
+    } else {
+      html += '<div class="switch"><div><div>' + h(x[1]) + "</div>" + desc + '</div><label class="tg"><input type="checkbox" data-k="' + x[0] + '"' + (p[x[0]] ? " checked" : "") + (x[3] === "danger" ? ' data-danger="1"' : "") + "><span></span></label></div>";
+    }
+  });
+  $("tabbody").innerHTML = html;
+  async function save(k, v) {
+    var b = {}; b[k] = v;
+    var r = await api("/devices/" + S.device + "/policy", { body: b });
+    S.data.device.policy = r.policy;
+    toast(S.data.device.live ? "נשמר ונשלח למכשיר" : "נשמר. יגיע למכשיר כשיתחבר");
+  }
   document.querySelectorAll("[data-k]").forEach(function (c) {
     c.onchange = async function () {
-      var b = {}; b[c.dataset.k] = c.checked;
-      try { await api("/devices/" + S.device + "/policy", { body: b }); toast("נשמר. יופעל תוך דקה."); } catch (e) { c.checked = !c.checked; }
+      if (c.checked && c.dataset.danger && !confirm("בטוח? המכשיר עלול להתנתק מהממשק.")) { c.checked = false; return; }
+      try { await save(c.dataset.k, c.checked); } catch (e) { c.checked = !c.checked; }
     };
   });
+  document.querySelectorAll("[data-save]").forEach(function (b) {
+    b.onclick = function () { save(b.dataset.save, document.querySelector('[data-t="' + b.dataset.save + '"]').value.trim()); };
+  });
+  document.querySelectorAll("[data-sel]").forEach(function (sel) {
+    sel.onchange = function () {
+      if (sel.dataset.sel === "kiosk_pkg" && sel.value && !confirm("לנעול את המסך על אפליקציה אחת?")) { sel.value = p.kiosk_pkg || ""; return; }
+      save(sel.dataset.sel, sel.value);
+    };
+  });
+}
+
+var map, mapLayer;
+function tabInfo() {
+  var d = S.data.device, i = d.info || {}, l = d.loc;
+  function gb(b) { return b ? (b / 1073741824).toFixed(1) + " GB" : "?"; }
+  var NET = { wifi: "Wi‑Fi", cellular: "סלולרי", ethernet: "כבל", other: "אחר" };
+  var html = '<div class="row"><h3 class="grow" style="margin:0">מיקום</h3><button class="b p" id="locate">אתר עכשיו</button>' +
+    (l ? '<a class="b" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + l.lat + "," + l.lng + '">פתח ב‑Google Maps</a>' : "") + "</div>";
+  if (l) {
+    html += '<div class="muted" style="margin-top:6px">נקלט ' + ago(l.at) + " (" + new Date(l.at).toLocaleString("he-IL") + ")" + (l.acc ? " · דיוק " + l.acc + " מ׳" : "") + (l.speed ? " · " + l.speed + " קמ״ש" : "") +
+      (d.live ? "" : " · זה המיקום האחרון לפני שהמכשיר התנתק") + '</div><div id="map"></div>';
+  } else {
+    html += '<div class="empty">עדיין אין מיקום. ' + (d.policy.track_location ? "המיקום יופיע אחרי שהמכשיר יתעדכן לגרסה החדשה ויקלוט GPS." : "מעקב המיקום כבוי בלשונית הגבלות.") + "</div>";
+  }
+  html += '<h3 style="margin-top:16px">מצב המכשיר</h3><div class="kv">' +
+    "<div><b>סוללה / חשמל</b>" + (i.battery != null ? i.battery + "%" : "?") + (i.charging ? " · מחובר לחשמל" : "") + "</div>" +
+    "<div><b>רשת</b>" + h(NET[i.net] || i.net || "?") + (i.ssid ? " · " + h(i.ssid) : "") + "</div>" +
+    "<div><b>Wi‑Fi</b>" + (i.wifiOn == null ? "?" : i.wifiOn ? "דלוק" : "כבוי") + "</div>" +
+    "<div><b>כתובת IP</b>" + h(i.ip || "?") + "</div>" +
+    "<div><b>VPN</b>" + (i.vpn ? "פעיל" : "לא") + "</div>" +
+    "<div><b>DNS</b>" + h(i.dns || "רגיל") + "</div>" +
+    "<div><b>אחסון פנוי</b>" + gb(i.storageFree) + " מתוך " + gb(i.storageTotal) + "</div>" +
+    "<div><b>אנדרואיד</b>" + h(d.android) + "</div></div>";
+  $("tabbody").innerHTML = html;
+  $("locate").onclick = async function () {
+    await api("/devices/" + d.id + "/command", { body: { type: "locate" } });
+    toast("מאתר… המפה תתעדכן תוך כמה שניות");
+    setTimeout(refreshDevice, 6000); setTimeout(refreshDevice, 15000);
+  };
+  if (l && window.L) {
+    map = L.map("map").setView([l.lat, l.lng], 15);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+    var pts = (S.data.track || []).map(function (t) { return [t.lat, t.lng]; });
+    if (pts.length > 1) L.polyline(pts, { color: "#2c6aa3", weight: 4, opacity: .7 }).addTo(map);
+    L.marker([l.lat, l.lng]).addTo(map).bindPopup(h(d.name) + "<br>" + ago(l.at));
+  }
+}
+async function refreshDevice() {
+  if (S.view !== "device") return;
+  if (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  var y = window.scrollY;
+  await renderDevice();
+  window.scrollTo(0, y);
 }
 
 function tabActions() {
   var d = S.data.device;
   $("tabbody").innerHTML =
     '<div class="grid">' +
-    '<button class="b" data-cmd="lock">נעילת מסך</button>' +
+    '<button class="b" data-cmd="wake">הדלקת מסך</button>' +
+    '<button class="b" data-cmd="lock" title="מכבה את המסך">כיבוי מסך (נעילה)</button>' +
     '<button class="b" data-cmd="reboot">הפעלה מחדש</button>' +
     '<button class="b" data-cmd="refresh">רענון רשימת אפליקציות</button>' +
     '<button class="b" id="msg">שליחת הודעה למסך</button>' +
     "</div>" +
+    '<h3 style="margin-top:18px">רשתות Wi‑Fi</h3><div class="muted">מוסיף רשת שמורה למכשיר ומתחבר אליה.</div>' +
+    '<div class="row" style="margin-top:8px"><input type="text" id="wssid" placeholder="שם הרשת" style="flex:1;min-width:120px"><input type="text" id="wpass" placeholder="סיסמה" style="flex:1;min-width:120px">' +
+    '<button class="b p" id="wadd">הוספה</button><button class="b r" id="wdel">מחיקה</button></div>' +
     '<h3 style="margin-top:18px">קוד שחרור</h3><div class="muted">משחרר את המכשיר גם בלי אינטרנט: באפליקציה במכשיר ← "שחרור המכשיר עם קוד שחרור".</div>' +
     '<div style="margin:8px 0"><button class="b" id="showcode">הצג קוד</button> <span id="rc" class="code big"></span></div>' +
     '<h3 style="margin-top:18px">הסרת הניהול</h3><div class="muted">מבטל את כל החסימות ומשחרר את המכשיר, כך שאפשר להסיר את האפליקציה.</div>' +
@@ -322,7 +439,7 @@ function tabActions() {
       if (t === "reboot" && !confirm("להפעיל מחדש את המכשיר?")) return;
       if (t === "release" && !confirm("לשחרר את המכשיר? כל החסימות יוסרו.")) return;
       await api("/devices/" + d.id + "/command", { body: { type: t } });
-      toast("נשלח. יבוצע תוך דקה.");
+      toast(d.live ? "נשלח למכשיר" : "נשלח. יבוצע כשהמכשיר יתחבר");
     };
   });
   $("msg").onclick = async function () {
@@ -330,6 +447,15 @@ function tabActions() {
     await api("/devices/" + d.id + "/command", { body: { type: "message", args: { text: t } } }); toast("נשלח");
   };
   $("showcode").onclick = function () { $("rc").textContent = d.release_code; };
+  $("wadd").onclick = async function () {
+    var ss = $("wssid").value.trim(); if (!ss) return toast("חסר שם רשת");
+    await api("/devices/" + d.id + "/command", { body: { type: "add_wifi", args: { ssid: ss, password: $("wpass").value } } }); toast("נשלח");
+  };
+  $("wdel").onclick = async function () {
+    var ss = $("wssid").value.trim(); if (!ss) return toast("חסר שם רשת");
+    if (!confirm("למחוק את הרשת " + ss + "?")) return;
+    await api("/devices/" + d.id + "/command", { body: { type: "remove_wifi", args: { ssid: ss } } }); toast("נשלח");
+  };
   $("del").onclick = async function () {
     if (!confirm("למחוק את המכשיר מהרשימה? אם האפליקציה עדיין מותקנת הוא יופיע שוב כממתין.")) return;
     await api("/devices/" + d.id, { method: "DELETE" }); go("devices");
@@ -363,13 +489,13 @@ async function tabInstall() {
   });
 }
 
-var CMD = { lock: "נעילה", reboot: "הפעלה מחדש", message: "הודעה", release: "שחרור", refresh: "רענון", install: "התקנה", uninstall: "הסרה", launch: "פתיחה", clear_data: "ניקוי נתונים" };
+var CMD = { wake: "הדלקת מסך", locate: "איתור", add_wifi: "הוספת רשת", remove_wifi: "מחיקת רשת", lock: "כיבוי מסך", reboot: "הפעלה מחדש", message: "הודעה", release: "שחרור", refresh: "רענון", install: "התקנה", uninstall: "הסרה", launch: "פתיחה", clear_data: "ניקוי נתונים" };
 function tabLog() {
   var c = S.data.commands;
   $("tabbody").innerHTML = c.length ? '<table><tr><th>פעולה</th><th>נשלח</th><th>תוצאה</th></tr>' + c.map(function (x) {
     var a = x.args ? JSON.parse(x.args) : {};
     var what = CMD[x.type] || x.type;
-    if (a.name || a.pkg || a.text) what += ": " + (a.name || a.pkg || a.text);
+    if (a.name || a.pkg || a.text || a.ssid) what += ": " + (a.name || a.pkg || a.text || a.ssid);
     var res = x.done_at ? '<span class="' + (x.ok ? "ok" : "bad") + '">' + h(x.result || (x.ok ? "בוצע" : "נכשל")) + "</span>" : (x.sent_at ? "נשלח למכשיר" : "ממתין");
     return "<tr><td>" + h(what) + "</td><td>" + ago(x.created_at) + "</td><td>" + res + "</td></tr>";
   }).join("") + "</table>" : '<div class="empty">עדיין לא נשלחו פעולות</div>';
@@ -436,7 +562,8 @@ async function renderUpdates() {
   setInterval(function () {
     if (document.hidden || document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
     if (S.view === "devices") render();
-  }, 20000);
+    else if (S.view === "device" && S.tab === "log") refreshDevice();
+  }, 15000);
 })();
 </script>
 </body>

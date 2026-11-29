@@ -156,6 +156,9 @@ export default {
     if (path === "/api/device/register" && method === "POST") {
       return json(await h.register(await body(req), ip));
     }
+    if (path === "/api/device/ws" && method === "GET") {
+      return h.fetch(req);
+    }
     if (path === "/api/device/sync" && method === "POST") {
       const auth = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       const res = await h.sync(req.headers.get("x-device-id"), auth, await body(req), ip);
