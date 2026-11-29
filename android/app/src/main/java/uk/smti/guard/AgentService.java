@@ -1,0 +1,333 @@
+package uk.smti.guard;
+
+import android.app.AlarmManager;
+import android.app.Notification;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.app.admin.DevicePolicyManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
+import android.os.SystemClock;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+
+/** Runs all the time: talks to the server, applies the policy, runs commands, updates the app. */
+public class AgentService extends Service {
+
+    private static final String ACTION_SYNC = "uk.smti.guard.SYNC";
+    private static final int NOTE_ID = 1;
+
+    private HandlerThread thread;
+    private Handler handler;
+    private long interval = 60_000;
+    private volatile boolean quickNext;
+    private final Runnable loop = new Runnable() {
+        @Override
+        public void run() {
+            syncNow();
+            handler.removeCallbacks(this);
+            long d = quickNext ? 2000 : interval;
+            quickNext = false;
+            handler.postDelayed(this, d);
+        }
+    };
+
+    private final BroadcastReceiver packages = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent intent) {
+            String pkg = intent.getData() == null ? null : intent.getData().getSchemeSpecificPart();
+            if (Intent.ACTION_PACKAGE_ADDED.equals(intent.getAction()) && pkg != null) {
+                handler.post(() -> Owner.onPackageAdded(AgentService.this, pkg));
+            }
+            handler.removeCallbacks(loop);
+            handler.postDelayed(loop, 3000);
+        }
+    };
+
+    public static void start(Context c) {
+        Intent i = new Intent(c, AgentService.class);
+        try {
+            c.startForegroundService(i);
+        } catch (Exception ignored) {
+        }
+        watchdog(c);
+    }
+
+    public static void stop(Context c) {
+        c.stopService(new Intent(c, AgentService.class));
+        AlarmManager am = c.getSystemService(AlarmManager.class);
+        am.cancel(watchdogIntent(c));
+    }
+
+    public static void syncSoon(Context c) {
+        try {
+            c.startForegroundService(new Intent(c, AgentService.class).setAction(ACTION_SYNC));
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Restarts the service every 15 minutes in case the system killed it. */
+    private static void watchdog(Context c) {
+        AlarmManager am = c.getSystemService(AlarmManager.class);
+        am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 15 * 60_000,
+                15 * 60_000, watchdogIntent(c));
+    }
+
+    private static PendingIntent watchdogIntent(Context c) {
+        Intent i = new Intent(c, BootReceiver.class);
+        return PendingIntent.getBroadcast(c, 7, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        Notification n = new Notification.Builder(this, App.CH_AGENT)
+                .setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle("המכשיר מנוהל")
+                .setOngoing(true)
+                .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
+                .build();
+        if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        else startForeground(NOTE_ID, n);
+
+        thread = new HandlerThread("agent");
+        thread.start();
+        handler = new Handler(thread.getLooper());
+
+        IntentFilter f = new IntentFilter();
+        f.addAction(Intent.ACTION_PACKAGE_ADDED);
+        f.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        f.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        f.addDataScheme("package");
+        registerReceiver(packages, f);
+
+        // Enforce the last known policy right away, even before the server answers.
+        handler.post(() -> Owner.apply(this, Prefs.policy(this)));
+        handler.post(loop);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_SYNC.equals(intent.getAction()) && handler != null) {
+            handler.removeCallbacks(loop);
+            handler.post(loop);
+        }
+        return START_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        try {
+            unregisterReceiver(packages);
+        } catch (Exception ignored) {
+        }
+        if (thread != null) thread.quitSafely();
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    // ---------------------------------------------------------------
+
+    private void syncNow() {
+        if (!Owner.isOwner(this)) return;
+        try {
+            if (Prefs.get(this, "token") == null) register();
+            sync();
+            Prefs.putLong(this, "last_sync", System.currentTimeMillis());
+            Prefs.put(this, "last_error", null);
+        } catch (Net.HttpError e) {
+            if (e.code == 401) Prefs.put(this, "token", null); // removed from the panel: register again
+            Prefs.put(this, "last_error", e.getMessage());
+        } catch (Exception e) {
+            Prefs.put(this, "last_error", String.valueOf(e.getMessage()));
+        }
+        sendBroadcast(new Intent(MainActivity.ACTION_REFRESH).setPackage(getPackageName()));
+    }
+
+    private void register() throws Exception {
+        JSONObject b = new JSONObject();
+        b.put("deviceId", Prefs.deviceId(this));
+        String name = Prefs.get(this, "name");
+        b.put("name", name == null ? Build.MODEL : name);
+        b.put("model", Build.MODEL);
+        b.put("manufacturer", Build.MANUFACTURER);
+        b.put("android", Build.VERSION.RELEASE);
+        b.put("sdk", Build.VERSION.SDK_INT);
+        b.put("versionCode", BuildConfigCompat.versionCode(this));
+        b.put("versionName", BuildConfigCompat.versionName(this));
+        JSONObject r = Net.post(this, "/api/device/register", b);
+        if (r.has("error")) throw new Exception(r.optString("error"));
+        Prefs.put(this, "token", r.getString("token"));
+        Prefs.put(this, "status", r.optString("status"));
+        Prefs.put(this, "sent_apps_hash", null);
+    }
+
+    private void sync() throws Exception {
+        JSONObject b = new JSONObject();
+        b.put("versionCode", BuildConfigCompat.versionCode(this));
+        b.put("versionName", BuildConfigCompat.versionName(this));
+        b.put("isOwner", true);
+        String hash = Apps.hash(this);
+        b.put("appsHash", hash);
+        boolean sendApps = !hash.equals(Prefs.get(this, "sent_apps_hash")) || "1".equals(Prefs.get(this, "force_apps"));
+        if (sendApps) b.put("apps", Apps.report(this));
+        String applyErr = Prefs.get(this, "apply_error");
+        if (applyErr != null) b.put("error", applyErr);
+        JSONArray results = Prefs.takeResults(this);
+        b.put("results", results);
+
+        JSONObject r;
+        try {
+            r = Net.post(this, "/api/device/sync", b);
+        } catch (Exception e) {
+            Prefs.restoreResults(this, results);
+            throw e;
+        }
+        if (sendApps) {
+            Prefs.put(this, "sent_apps_hash", hash);
+            Prefs.put(this, "force_apps", null);
+        }
+        if (r.optBoolean("needApps")) {
+            Prefs.put(this, "sent_apps_hash", null);
+            quickNext = true;
+        }
+        interval = Math.max(20, r.optInt("interval", 60)) * 1000L;
+
+        String status = r.optString("status");
+        Prefs.put(this, "status", status);
+        if (r.has("name")) Prefs.put(this, "name", r.optString("name"));
+
+        if ("rejected".equals(status)) {
+            Owner.release(this);
+            return;
+        }
+
+        JSONObject policy = r.optJSONObject("policy");
+        if (policy != null) {
+            Prefs.put(this, "policy", policy.toString());
+            Prefs.clearTemp(this);
+            Prefs.put(this, "apply_error", Owner.apply(this, policy));
+        }
+
+        JSONArray cmds = r.optJSONArray("commands");
+        if (cmds != null) for (int i = 0; i < cmds.length(); i++) runCommand(cmds.getJSONObject(i));
+
+        JSONObject upd = r.optJSONObject("update");
+        if (upd != null) selfUpdate(upd);
+    }
+
+    private void runCommand(JSONObject cmd) {
+        long id = cmd.optLong("id");
+        String type = cmd.optString("type");
+        JSONObject args = cmd.optJSONObject("args");
+        if (args == null) args = new JSONObject();
+        DevicePolicyManager dpm = getSystemService(DevicePolicyManager.class);
+        boolean ok = true;
+        String out = "בוצע";
+        boolean async = false;
+        try {
+            switch (type) {
+                case "lock":
+                    dpm.lockNow();
+                    break;
+                case "reboot":
+                    report(id, true, "מפעיל מחדש");
+                    dpm.reboot(AdminReceiver.component(this));
+                    return;
+                case "message":
+                    startActivity(new Intent(this, MessageActivity.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            .putExtra("text", args.optString("text")));
+                    break;
+                case "refresh":
+                    Prefs.put(this, "force_apps", "1");
+                    quickNext = true;
+                    break;
+                case "release":
+                    report(id, true, "שוחרר");
+                    Owner.release(this);
+                    return;
+                case "install": {
+                    File f = new File(getCacheDir(), "inst-" + id + ".apk");
+                    Net.download(this, args.getString("path"), args.optString("sha256", null), f);
+                    if (args.has("pkg") && !args.isNull("pkg")) Prefs.allowTemp(this, args.getString("pkg"));
+                    Installer.install(this, f, id, false);
+                    async = true;
+                    break;
+                }
+                case "uninstall": {
+                    String pkg = args.getString("pkg");
+                    if (pkg.equals(getPackageName())) throw new Exception("אי אפשר להסיר את אפליקציית הניהול");
+                    if (!Installer.installed(this, pkg)) {
+                        out = "לא מותקנת";
+                        break;
+                    }
+                    Installer.uninstall(this, pkg, id);
+                    async = true;
+                    break;
+                }
+                case "launch": {
+                    Intent li = getPackageManager().getLaunchIntentForPackage(args.getString("pkg"));
+                    if (li == null) throw new Exception("אין לאפליקציה מסך פתיחה");
+                    startActivity(li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    break;
+                }
+                case "clear_data": {
+                    String pkg = args.getString("pkg");
+                    if (Build.VERSION.SDK_INT < 28) throw new Exception("נדרש אנדרואיד 9 ומעלה");
+                    dpm.clearApplicationUserData(AdminReceiver.component(this), pkg, getMainExecutor(), (p, success) -> {
+                    });
+                    break;
+                }
+                default:
+                    ok = false;
+                    out = "פקודה לא מוכרת";
+            }
+        } catch (Exception e) {
+            ok = false;
+            out = String.valueOf(e.getMessage());
+        }
+        if (!async) report(id, ok, out);
+    }
+
+    private void report(long id, boolean ok, String out) {
+        try {
+            JSONObject r = new JSONObject();
+            r.put("id", id);
+            r.put("ok", ok);
+            r.put("out", out);
+            Prefs.addResult(this, r);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void selfUpdate(JSONObject upd) {
+        int vc = upd.optInt("versionCode");
+        if (vc <= BuildConfigCompat.versionCode(this)) return;
+        // Retry the same version at most once an hour.
+        if (vc == (int) Prefs.getLong(this, "upd_vc") && System.currentTimeMillis() - Prefs.getLong(this, "upd_at") < 3600_000) return;
+        Prefs.putLong(this, "upd_vc", vc);
+        Prefs.putLong(this, "upd_at", System.currentTimeMillis());
+        try {
+            File f = new File(getCacheDir(), "update-" + vc + ".apk");
+            Net.download(this, upd.getString("path"), upd.optString("sha256", null), f);
+            Installer.install(this, f, 0, true);
+        } catch (Exception e) {
+            Prefs.put(this, "apply_error", "עדכון נכשל: " + e.getMessage());
+        }
+    }
+}

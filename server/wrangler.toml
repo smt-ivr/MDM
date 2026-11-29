@@ -1,0 +1,29 @@
+name = "smt-mdm"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+workers_dev = false
+
+# Served at https://smti.uk/mdm
+routes = [
+  { pattern = "smti.uk/mdm", zone_name = "smti.uk" },
+  { pattern = "smti.uk/mdm/*", zone_name = "smti.uk" }
+]
+
+# All data (devices, apps, commands, releases) lives in one SQLite-backed Durable Object.
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hub"]
+
+# APK files of the app (apk/<versionCode>.apk) and a backup of the signing key.
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "smt-mdm"
+
+# Secrets (set with `wrangler secret put`):
+#   ADMIN_PASSWORD - password of the admin panel
+#   SESSION_KEY    - random string that signs admin sessions
+#   CI_SECRET      - shared with the GitHub secret MDM_CI_SECRET; lets the build upload new APKs

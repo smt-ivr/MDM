@@ -1,0 +1,56 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The build passes these from CI; local builds use 1 / "dev".
+def vCode = (project.findProperty('versionCode') ?: '1') as int
+def vName = (project.findProperty('versionName') ?: 'dev') as String
+
+android {
+    namespace 'uk.smti.guard'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'uk.smti.guard'
+        minSdk 26
+        targetSdk 34
+        versionCode vCode
+        versionName vName
+    }
+
+    signingConfigs {
+        release {
+            def ks = System.getenv('MDM_KEYSTORE')
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('MDM_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('MDM_KEY_ALIAS') ?: 'mdm'
+                keyPassword System.getenv('MDM_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig System.getenv('MDM_KEYSTORE') ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        resources {
+            excludes += ['META-INF/versions/9/OSGI-INF/MANIFEST.MF', 'META-INF/*.kotlin_module']
+        }
+    }
+}
+
+dependencies {
+    implementation 'com.github.MuntashirAkon:libadb-android:3.1.1'
+    implementation 'org.conscrypt:conscrypt-android:2.5.2'
+    implementation 'org.bouncycastle:bcpkix-jdk15to18:1.81'
+}

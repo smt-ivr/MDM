@@ -1,0 +1,458 @@
+import { DurableObject } from "cloudflare:workers";
+
+/** Restrictions a new device starts with. The admin can change them per device. */
+export const DEFAULT_POLICY = {
+  approve_new: true, // apps installed after approval stay hidden until the admin allows them
+  block_dev: true, // developer options and ADB
+  block_reset: true, // factory reset from settings
+  block_safe_boot: true,
+  block_add_user: true,
+  block_unknown_sources: false, // installing APK files at all
+  block_apps_control: false, // force stop / clear data of other apps
+  block_uninstall: false, // removing apps
+  block_wifi_config: false, // changing Wi-Fi networks
+  block_bluetooth: false,
+  block_camera: false,
+  block_screenshot: false,
+  block_usb_file: false, // file transfer over USB
+  block_date_time: false, // changing date and time
+  block_location_config: false, // turning location off
+};
+
+const ONLINE_MS = 3 * 60 * 1000;
+
+async function sha256(text) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function randomHex(bytes) {
+  const a = crypto.getRandomValues(new Uint8Array(bytes));
+  return [...a].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function releaseCode() {
+  const a = crypto.getRandomValues(new Uint32Array(2));
+  return String(a[0] % 10000).padStart(4, "0") + String(a[1] % 10000).padStart(4, "0");
+}
+
+function clip(v, n) {
+  return v == null ? null : String(v).slice(0, n);
+}
+
+/** One instance ("main") holds every device, app, command and release in SQLite. */
+export class Hub extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS devices (
+        id TEXT PRIMARY KEY,
+        token_hash TEXT NOT NULL,
+        name TEXT NOT NULL,
+        model TEXT, manufacturer TEXT, android TEXT, sdk INTEGER,
+        version_code INTEGER, version_name TEXT,
+        status TEXT NOT NULL DEFAULT 'pending',
+        is_owner INTEGER DEFAULT 0,
+        policy TEXT NOT NULL,
+        release_code TEXT NOT NULL,
+        apps_hash TEXT,
+        created_at INTEGER NOT NULL,
+        approved_at INTEGER,
+        last_seen INTEGER,
+        ip TEXT,
+        last_error TEXT
+      );
+      CREATE TABLE IF NOT EXISTS apps (
+        device_id TEXT NOT NULL,
+        pkg TEXT NOT NULL,
+        label TEXT,
+        system INTEGER DEFAULT 0,
+        launcher INTEGER DEFAULT 0,
+        state TEXT NOT NULL,
+        installed INTEGER DEFAULT 1,
+        first_seen INTEGER NOT NULL,
+        PRIMARY KEY (device_id, pkg)
+      );
+      CREATE TABLE IF NOT EXISTS commands (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        device_id TEXT NOT NULL,
+        type TEXT NOT NULL,
+        args TEXT,
+        created_at INTEGER NOT NULL,
+        sent_at INTEGER,
+        done_at INTEGER,
+        ok INTEGER,
+        result TEXT
+      );
+      CREATE TABLE IF NOT EXISTS releases (
+        version_code INTEGER PRIMARY KEY,
+        version_name TEXT,
+        size INTEGER,
+        sha256 TEXT,
+        notes TEXT,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS library (
+        id TEXT PRIMARY KEY,
+        name TEXT,
+        pkg TEXT,
+        version TEXT,
+        size INTEGER,
+        sha256 TEXT,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+      CREATE TABLE IF NOT EXISTS login_fail (key TEXT PRIMARY KEY, count INTEGER, since INTEGER);
+    `);
+  }
+
+  // ---------- helpers ----------
+
+  one(q, ...a) {
+    const r = this.sql.exec(q, ...a).toArray();
+    return r.length ? r[0] : null;
+  }
+
+  all(q, ...a) {
+    return this.sql.exec(q, ...a).toArray();
+  }
+
+  setting(key, fallback = null) {
+    const r = this.one("SELECT value FROM settings WHERE key=?", key);
+    return r ? r.value : fallback;
+  }
+
+  setSetting(key, value) {
+    this.sql.exec("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", key, String(value));
+  }
+
+  /** The release devices should run: the pinned one, or the newest when auto-publish is on. */
+  publishedRelease() {
+    const pinned = this.setting("published_version");
+    if (this.setting("auto_publish", "1") === "1" || !pinned) {
+      return this.one("SELECT * FROM releases ORDER BY version_code DESC LIMIT 1");
+    }
+    return this.one("SELECT * FROM releases WHERE version_code=?", Number(pinned));
+  }
+
+  // ---------- admin login throttling (the password is short) ----------
+
+  loginAllowed(ip) {
+    const now = Date.now();
+    for (const key of ["ip:" + ip, "all"]) {
+      const r = this.one("SELECT * FROM login_fail WHERE key=?", key);
+      if (!r) continue;
+      const limit = key === "all" ? 30 : 5;
+      if (now - r.since > 15 * 60 * 1000) {
+        this.sql.exec("DELETE FROM login_fail WHERE key=?", key);
+      } else if (r.count >= limit) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  loginFailed(ip) {
+    const now = Date.now();
+    for (const key of ["ip:" + ip, "all"]) {
+      this.sql.exec(
+        "INSERT INTO login_fail(key,count,since) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1",
+        key, now
+      );
+    }
+  }
+
+  loginOk(ip) {
+    this.sql.exec("DELETE FROM login_fail WHERE key=?", "ip:" + ip);
+  }
+
+  // ---------- device API ----------
+
+  async register(body, ip) {
+    const id = clip(body.deviceId, 64);
+    if (!id || !/^[A-Za-z0-9-]{8,64}$/.test(id)) return { error: "bad device id" };
+    const token = randomHex(32);
+    const now = Date.now();
+    const name = clip(body.name, 60) || clip(body.model, 40) || "מכשיר";
+    const existing = this.one("SELECT id FROM devices WHERE id=?", id);
+    if (existing) {
+      // A reinstall: needs approval again, keeps its name history and apps.
+      this.sql.exec(
+        `UPDATE devices SET token_hash=?, name=?, model=?, manufacturer=?, android=?, sdk=?, version_code=?, version_name=?,
+         status='pending', approved_at=NULL, last_seen=?, ip=?, apps_hash=NULL WHERE id=?`,
+        await sha256(token), name, clip(body.model, 60), clip(body.manufacturer, 60), clip(body.android, 20), body.sdk | 0,
+        body.versionCode | 0, clip(body.versionName, 30), now, ip, id
+      );
+      this.sql.exec("DELETE FROM commands WHERE device_id=? AND done_at IS NULL", id);
+    } else {
+      const count = this.one("SELECT COUNT(*) AS n FROM devices WHERE status='pending'").n;
+      if (count >= 50) return { error: "too many pending devices" };
+      this.sql.exec(
+        `INSERT INTO devices(id, token_hash, name, model, manufacturer, android, sdk, version_code, version_name, status, policy,
+         release_code, created_at, last_seen, ip) VALUES(?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?)`,
+        id, await sha256(token), name, clip(body.model, 60), clip(body.manufacturer, 60), clip(body.android, 20), body.sdk | 0,
+        body.versionCode | 0, clip(body.versionName, 30), JSON.stringify(DEFAULT_POLICY), releaseCode(), now, now, ip
+      );
+    }
+    return { token, status: "pending", name };
+  }
+
+  async authDevice(id, token) {
+    if (!id || !token) return null;
+    const d = this.one("SELECT * FROM devices WHERE id=?", String(id));
+    if (!d) return null;
+    if (d.token_hash !== (await sha256(String(token)))) return null;
+    return d;
+  }
+
+  async sync(id, token, body, ip) {
+    const d = await this.authDevice(id, token);
+    if (!d) return { status: "unknown" };
+    const now = Date.now();
+
+    this.sql.exec(
+      `UPDATE devices SET last_seen=?, ip=?, version_code=?, version_name=?, is_owner=?, last_error=? WHERE id=?`,
+      now, ip, body.versionCode | 0, clip(body.versionName, 30), body.isOwner ? 1 : 0, clip(body.error, 500), d.id
+    );
+
+    // Results of commands the device ran.
+    for (const r of Array.isArray(body.results) ? body.results.slice(0, 50) : []) {
+      this.sql.exec(
+        "UPDATE commands SET done_at=?, ok=?, result=? WHERE id=? AND device_id=?",
+        now, r.ok ? 1 : 0, clip(r.out, 2000), r.id | 0, d.id
+      );
+      // A finished install tells which package the library file holds.
+      if (r.ok && r.pkg) {
+        const c = this.one("SELECT type, args FROM commands WHERE id=? AND device_id=?", r.id | 0, d.id);
+        if (c && c.type === "install") {
+          const a = JSON.parse(c.args || "{}");
+          this.updateLibrary(a.file, { pkg: r.pkg });
+          this.sql.exec(
+            `INSERT INTO apps(device_id,pkg,label,system,launcher,state,installed,first_seen) VALUES(?,?,?,0,1,'allowed',1,?)
+             ON CONFLICT(device_id,pkg) DO UPDATE SET state='allowed'`, d.id, clip(r.pkg, 200), a.name || r.pkg, now);
+        }
+      }
+    }
+
+    // Installed apps (sent only when the list changed).
+    let needApps = false;
+    if (Array.isArray(body.apps)) {
+      this.saveApps(d, body.apps.slice(0, 1500), now);
+      this.sql.exec("UPDATE devices SET apps_hash=? WHERE id=?", clip(body.appsHash, 80), d.id);
+    } else if (body.appsHash && body.appsHash !== d.apps_hash) {
+      needApps = true;
+    }
+
+    const fresh = this.one("SELECT * FROM devices WHERE id=?", d.id);
+    const res = { status: fresh.status, name: fresh.name, needApps, interval: 60 };
+
+    if (fresh.status === "active") {
+      const policy = { ...DEFAULT_POLICY, ...JSON.parse(fresh.policy) };
+      const apps = this.all("SELECT pkg, state FROM apps WHERE device_id=?", d.id);
+      res.policy = {
+        ...policy,
+        allowed: apps.filter((a) => a.state === "allowed").map((a) => a.pkg),
+        blocked: apps.filter((a) => a.state === "blocked").map((a) => a.pkg),
+        releaseHash: await sha256(d.id + ":" + fresh.release_code),
+      };
+      const cmds = this.all(
+        "SELECT id, type, args FROM commands WHERE device_id=? AND done_at IS NULL AND (sent_at IS NULL OR sent_at < ?) ORDER BY id LIMIT 10",
+        d.id, now - 5 * 60 * 1000
+      );
+      for (const c of cmds) this.sql.exec("UPDATE commands SET sent_at=? WHERE id=?", now, c.id);
+      res.commands = cmds.map((c) => ({ id: c.id, type: c.type, args: c.args ? JSON.parse(c.args) : {} }));
+    }
+
+    if (fresh.status === "active" || fresh.status === "pending") {
+      const rel = this.publishedRelease();
+      if (rel && rel.version_code > (body.versionCode | 0)) {
+        res.update = { versionCode: rel.version_code, versionName: rel.version_name, sha256: rel.sha256, path: `/mdm/apk/${rel.version_code}.apk` };
+      }
+    }
+    return res;
+  }
+
+  saveApps(d, apps, now) {
+    // The first list a device sends is what it had before management: all of it stays allowed.
+    const first = this.one("SELECT COUNT(*) AS n FROM apps WHERE device_id=?", d.id).n === 0;
+    const approved = d.status === "active" && d.approved_at && !first;
+    const policy = { ...DEFAULT_POLICY, ...JSON.parse(d.policy) };
+    const seen = new Set();
+    for (const a of apps) {
+      const pkg = clip(a.pkg, 200);
+      if (!pkg || seen.has(pkg)) continue;
+      seen.add(pkg);
+      const exists = this.one("SELECT state FROM apps WHERE device_id=? AND pkg=?", d.id, pkg);
+      if (exists) {
+        this.sql.exec(
+          "UPDATE apps SET label=?, system=?, launcher=MAX(launcher, ?), installed=1 WHERE device_id=? AND pkg=?",
+          clip(a.label, 100), a.system ? 1 : 0, a.launcher ? 1 : 0, d.id, pkg
+        );
+      } else {
+        // Apps that were there before approval are allowed. Later ones wait for the admin.
+        const state = approved && policy.approve_new ? "pending" : "allowed";
+        this.sql.exec(
+          "INSERT INTO apps(device_id,pkg,label,system,launcher,state,installed,first_seen) VALUES(?,?,?,?,?,?,1,?)",
+          d.id, pkg, clip(a.label, 100), a.system ? 1 : 0, a.launcher ? 1 : 0, state, now
+        );
+      }
+    }
+    for (const r of this.all("SELECT pkg FROM apps WHERE device_id=? AND installed=1", d.id)) {
+      if (!seen.has(r.pkg)) this.sql.exec("UPDATE apps SET installed=0 WHERE device_id=? AND pkg=?", d.id, r.pkg);
+    }
+  }
+
+  // ---------- admin API ----------
+
+  listDevices() {
+    const now = Date.now();
+    const rows = this.all(`
+      SELECT d.id, d.name, d.model, d.manufacturer, d.android, d.version_code, d.version_name, d.status, d.is_owner,
+             d.created_at, d.approved_at, d.last_seen, d.last_error,
+             (SELECT COUNT(*) FROM apps a WHERE a.device_id=d.id AND a.state='pending' AND a.installed=1) AS pending_apps,
+             (SELECT COUNT(*) FROM apps a WHERE a.device_id=d.id AND a.state='blocked' AND a.installed=1) AS blocked_apps
+      FROM devices d ORDER BY (d.status='pending') DESC, d.name`);
+    const rel = this.publishedRelease();
+    return {
+      devices: rows.map((r) => ({ ...r, online: !!r.last_seen && now - r.last_seen < ONLINE_MS })),
+      published: rel ? { versionCode: rel.version_code, versionName: rel.version_name } : null,
+    };
+  }
+
+  getDevice(id) {
+    const d = this.one("SELECT * FROM devices WHERE id=?", id);
+    if (!d) return null;
+    delete d.token_hash;
+    d.policy = { ...DEFAULT_POLICY, ...JSON.parse(d.policy) };
+    d.online = !!d.last_seen && Date.now() - d.last_seen < ONLINE_MS;
+    const apps = this.all(
+      "SELECT pkg, label, system, launcher, state, installed, first_seen FROM apps WHERE device_id=? ORDER BY installed DESC, launcher DESC, label COLLATE NOCASE",
+      id
+    );
+    const commands = this.all("SELECT * FROM commands WHERE device_id=? ORDER BY id DESC LIMIT 20", id);
+    return { device: d, apps, commands };
+  }
+
+  approve(id) {
+    const r = this.sql.exec("UPDATE devices SET status='active', approved_at=? WHERE id=? AND status!='active'", Date.now(), id);
+    return { ok: r.rowsWritten > 0 };
+  }
+
+  reject(id) {
+    this.sql.exec("UPDATE devices SET status='rejected' WHERE id=?", id);
+    return { ok: true };
+  }
+
+  rename(id, name) {
+    name = clip(name, 60);
+    if (!name) return { error: "שם ריק" };
+    this.sql.exec("UPDATE devices SET name=? WHERE id=?", name, id);
+    return { ok: true };
+  }
+
+  setPolicy(id, patch) {
+    const d = this.one("SELECT policy FROM devices WHERE id=?", id);
+    if (!d) return { error: "not found" };
+    const p = { ...DEFAULT_POLICY, ...JSON.parse(d.policy) };
+    for (const k of Object.keys(DEFAULT_POLICY)) if (k in patch) p[k] = !!patch[k];
+    this.sql.exec("UPDATE devices SET policy=? WHERE id=?", JSON.stringify(p), id);
+    return { ok: true, policy: p };
+  }
+
+  setApps(id, pkgs, state) {
+    if (!["allowed", "blocked"].includes(state)) return { error: "bad state" };
+    for (const pkg of pkgs.slice(0, 2000)) {
+      this.sql.exec("UPDATE apps SET state=? WHERE device_id=? AND pkg=?", state, id, String(pkg));
+    }
+    return { ok: true };
+  }
+
+  addCommand(id, type, args) {
+    if (!["lock", "reboot", "message", "release", "refresh", "install", "uninstall", "launch", "clear_data"].includes(type)) return { error: "bad command" };
+    if (type === "install") {
+      const f = this.one("SELECT * FROM library WHERE id=?", String(args && args.file));
+      if (!f) return { error: "הקובץ לא נמצא" };
+      args = { file: f.id, path: `/mdm/lib/${f.id}.apk`, sha256: f.sha256, pkg: f.pkg, name: f.name };
+      // Installing an app on purpose also allows it.
+      if (f.pkg) {
+        this.sql.exec(
+          `INSERT INTO apps(device_id,pkg,label,system,launcher,state,installed,first_seen) VALUES(?,?,?,0,1,'allowed',0,?)
+           ON CONFLICT(device_id,pkg) DO UPDATE SET state='allowed'`, id, f.pkg, f.name, Date.now());
+      }
+    }
+    if (!this.one("SELECT id FROM devices WHERE id=?", id)) return { error: "not found" };
+    this.sql.exec(
+      "INSERT INTO commands(device_id,type,args,created_at) VALUES(?,?,?,?)",
+      id, type, args ? JSON.stringify(args) : null, Date.now()
+    );
+    return { ok: true };
+  }
+
+  deleteDevice(id) {
+    this.sql.exec("DELETE FROM apps WHERE device_id=?", id);
+    this.sql.exec("DELETE FROM commands WHERE device_id=?", id);
+    this.sql.exec("DELETE FROM devices WHERE id=?", id);
+    return { ok: true };
+  }
+
+  // ---------- releases ----------
+
+  addRelease(r) {
+    this.sql.exec(
+      `INSERT INTO releases(version_code,version_name,size,sha256,notes,created_at) VALUES(?,?,?,?,?,?)
+       ON CONFLICT(version_code) DO UPDATE SET version_name=excluded.version_name, size=excluded.size, sha256=excluded.sha256, notes=excluded.notes, created_at=excluded.created_at`,
+      r.versionCode, clip(r.versionName, 30), r.size, r.sha256, clip(r.notes, 500), Date.now()
+    );
+    return { ok: true };
+  }
+
+  listReleases() {
+    const rel = this.publishedRelease();
+    return {
+      releases: this.all("SELECT * FROM releases ORDER BY version_code DESC LIMIT 30"),
+      autoPublish: this.setting("auto_publish", "1") === "1",
+      published: rel ? rel.version_code : null,
+    };
+  }
+
+  publish(versionCode, auto) {
+    if (auto) {
+      this.setSetting("auto_publish", "1");
+    } else {
+      if (!this.one("SELECT 1 AS x FROM releases WHERE version_code=?", versionCode | 0)) return { error: "not found" };
+      this.setSetting("auto_publish", "0");
+      this.setSetting("published_version", versionCode | 0);
+    }
+    return { ok: true };
+  }
+
+  // ---------- library of APKs to install remotely ----------
+
+  addLibrary(f) {
+    this.sql.exec(
+      "INSERT INTO library(id,name,pkg,version,size,sha256,created_at) VALUES(?,?,?,?,?,?,?)",
+      f.id, clip(f.name, 100), clip(f.pkg, 200), clip(f.version, 40), f.size, f.sha256, Date.now()
+    );
+    return { ok: true, id: f.id };
+  }
+
+  listLibrary() {
+    return { files: this.all("SELECT * FROM library ORDER BY created_at DESC") };
+  }
+
+  updateLibrary(id, patch) {
+    if (patch.pkg) this.sql.exec("UPDATE library SET pkg=? WHERE id=? AND pkg IS NULL", clip(patch.pkg, 200), id);
+    if (patch.name) this.sql.exec("UPDATE library SET name=? WHERE id=?", clip(patch.name, 100), id);
+    return { ok: true };
+  }
+
+  deleteLibrary(id) {
+    this.sql.exec("DELETE FROM library WHERE id=?", id);
+    return { ok: true };
+  }
+
+  latestRelease() {
+    return this.publishedRelease();
+  }
+}
