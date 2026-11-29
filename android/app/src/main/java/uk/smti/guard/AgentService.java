@@ -305,7 +305,8 @@ public class AgentService extends Service {
         }
 
         JSONArray cmds = r.optJSONArray("commands");
-        if (cmds != null) {
+        if (cmds != null && cmds.length() > 0) {
+            quickNext = true; // report the results right away
             for (int i = 0; i < cmds.length(); i++) {
                 try {
                     runCommand(cmds.getJSONObject(i));
