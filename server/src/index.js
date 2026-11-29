@@ -1,6 +1,6 @@
 import { Hub } from "./hub.js";
 import { landingPage } from "./landing.js";
-import { adminPage } from "./admin.js";
+import adminHtml from "./admin.html";
 
 export { Hub };
 
@@ -80,7 +80,7 @@ async function verifyGithub(req) {
       claims.iss === "https://token.actions.githubusercontent.com" &&
       claims.aud === "smt-mdm" &&
       claims.exp > now &&
-      claims.repository === "smt-ivr/mdm" &&
+      String(claims.repository).toLowerCase() === "smt-ivr/mdm" &&
       claims.ref === "refs/heads/main" &&
       ["push", "workflow_dispatch"].includes(claims.event_name)
     );
@@ -143,7 +143,7 @@ export default {
       const rel = await h.latestRelease();
       return html(landingPage(rel));
     }
-    if (path === "/admin" && method === "GET") return html(adminPage());
+    if (path === "/admin" && method === "GET") return html(adminHtml);
     if (path === "/app.apk" && method === "GET") {
       const rel = await h.latestRelease();
       if (!rel) return new Response("עדיין אין גרסה של האפליקציה", { status: 404 });
