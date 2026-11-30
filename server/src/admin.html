@@ -160,7 +160,7 @@ function bindShell() {
   var lo = $("logout"); if (lo) lo.onclick = async function () { await fetch(API + "/logout", { method: "POST" }); renderLogin(); };
 }
 function go(view, id) {
-  S.view = view; S.device = id || null;
+  S.view = view; S.device = id || null; S.editDial = null;
   location.hash = view === "device" ? "device/" + id : view;
   render();
 }
@@ -638,7 +638,7 @@ async function tabNet() {
       await savePolicy({ app_rules: rules }); tabNet();
     };
     document.querySelectorAll("[data-delrule]").forEach(function (b) {
-      b.onclick = async function () { var r = pol().app_rules.slice(); r.splice(+b.dataset.delrule, 1); await savePolicy({ app_rules: r }); tabNet(); };
+      b.onclick = async function () { if (!confirm("למחוק את החוק?")) return; var r = pol().app_rules.slice(); r.splice(+b.dataset.delrule, 1); await savePolicy({ app_rules: r }); tabNet(); };
     });
     $("dnslog").onchange = function () { savePolicy({ dns_log: this.checked }); };
     loadDnsActivity();
@@ -720,7 +720,7 @@ function tabTimes() {
   bindPicker("tpick");
   bindDial();
   document.querySelectorAll("[data-deltime]").forEach(function (b) {
-    b.onclick = async function () { var r = pol().schedules.slice(); r.splice(+b.dataset.deltime, 1); await savePolicy({ schedules: r }); tabTimes(); };
+    b.onclick = async function () { if (!confirm("למחוק את חוק הזמנים?")) return; var r = pol().schedules.slice(); r.splice(+b.dataset.deltime, 1); await savePolicy({ schedules: r }); tabTimes(); };
   });
   $("tadd").onclick = async function () {
     var pk = picked("tpick"); if (!pk.length) return toast("לא נבחרו אפליקציות");
@@ -744,19 +744,34 @@ function dialSection() {
       var off = g.pkgs.some(function (p) { return blockedNow.indexOf(p) >= 0; });
       return "<tr><td><b>" + h(g.name || "קבוצה") + "</b>" + (off ? ' <span class="tag rejected">מושבתת עכשיו</span>' : "") + '<div class="muted">' + g.pkgs.map(labelOf).map(h).join(", ") + "</div></td>" +
         '<td>' + (g.off === g.on ? 'הפעלה וכיבוי: <span class="code" dir="ltr">' + h(g.off) + "</span>" :
-          'השבתה: <span class="code" dir="ltr">' + h(g.off) + '</span><br>הפעלה: <span class="code" dir="ltr">' + h(g.on) + "</span>") + "</td>" + '<td><button class="b r" data-deldial="' + i + '">מחיקה</button></td></tr>';
+          'השבתה: <span class="code" dir="ltr">' + h(g.off) + '</span><br>הפעלה: <span class="code" dir="ltr">' + h(g.on) + "</span>") + "</td>" + '<td style="white-space:nowrap"><button class="b" data-editdial="' + i + '">עריכה</button> <button class="b r" data-deldial="' + i + '">מחיקה</button></td></tr>';
     }).join("") + "</table>" : '<div class="empty">אין קודי חיוג</div>') +
-    '<div class="card" style="margin-top:12px;background:var(--bg)"><h3>קבוצה חדשה</h3><input type="text" id="dname" placeholder="שם, למשל: משחקים">' +
-    '<label class="row" style="margin-top:8px;cursor:pointer"><input type="checkbox" id="dtog"> קוד אחד שמפעיל ומכבה (כל הקשה מחליפה מצב)</label>' +
-    '<div class="row" style="margin-top:8px"><label id="lofflbl">קוד השבתה <input type="text" id="doff" inputmode="numeric" dir="ltr" placeholder="1234" style="width:120px"></label>' +
-    '<label id="donlbl">קוד הפעלה <input type="text" id="don" inputmode="numeric" dir="ltr" placeholder="5678" style="width:120px"></label></div>' +
-    '<div class="muted" style="margin-top:8px">אילו אפליקציות:</div>' + appPicker("dpick", []) + '<button class="b p" id="dadd" style="margin-top:8px">הוספת קבוצה</button></div>';
+    dialForm();
+}
+function dialForm() {
+  var e = S.editDial != null ? (pol().dial_codes || [])[S.editDial] : null;
+  var tog = e && e.off === e.on;
+  return '<div class="card" id="dform" style="margin-top:12px;background:var(--bg)"><h3>' + (e ? "עריכת הקבוצה \"" + h(e.name || "קבוצה") + "\"" : "קבוצה חדשה") + '</h3>' +
+    '<input type="text" id="dname" placeholder="שם, למשל: משחקים" value="' + h(e ? e.name : "") + '">' +
+    '<label class="row" style="margin-top:8px;cursor:pointer"><input type="checkbox" id="dtog"' + (tog ? " checked" : "") + '> קוד אחד שמפעיל ומכבה (כל הקשה מחליפה מצב)</label>' +
+    '<div class="row" style="margin-top:8px"><label id="lofflbl">' + (tog ? "הקוד " : "קוד השבתה ") + '<input type="text" id="doff" inputmode="numeric" dir="ltr" placeholder="1234" style="width:120px" value="' + h(e ? e.off : "") + '"></label>' +
+    '<label id="donlbl"' + (tog ? ' style="display:none"' : "") + '>קוד הפעלה <input type="text" id="don" inputmode="numeric" dir="ltr" placeholder="5678" style="width:120px" value="' + h(e && !tog ? e.on : "") + '"></label></div>' +
+    '<div class="muted" style="margin-top:8px">אילו אפליקציות:</div>' + appPicker("dpick", e ? e.pkgs : []) +
+    '<div class="row" style="margin-top:8px"><button class="b p" id="dadd">' + (e ? "שמירת השינויים" : "הוספת קבוצה") + "</button>" + (e ? '<button class="b" id="dcancel">ביטול עריכה</button>' : "") + "</div></div>";
 }
 function bindDial() {
   bindPicker("dpick");
   document.querySelectorAll("[data-deldial]").forEach(function (b) {
-    b.onclick = async function () { var g = pol().dial_codes.slice(); g.splice(+b.dataset.deldial, 1); await savePolicy({ dial_codes: g }); tabTimes(); };
+    b.onclick = async function () {
+      var g = pol().dial_codes.slice(), item = g[+b.dataset.deldial];
+      if (!confirm("למחוק את קבוצת הקוד \"" + (item.name || "קבוצה") + "\"?")) return;
+      g.splice(+b.dataset.deldial, 1); S.editDial = null; await savePolicy({ dial_codes: g }); tabTimes();
+    };
   });
+  document.querySelectorAll("[data-editdial]").forEach(function (b) {
+    b.onclick = function () { S.editDial = +b.dataset.editdial; tabTimes(); var f = $("dform"); if (f) f.scrollIntoView({ behavior: "smooth" }); };
+  });
+  if ($("dcancel")) $("dcancel").onclick = function () { S.editDial = null; tabTimes(); };
   $("dtog").onchange = function () {
     $("donlbl").style.display = this.checked ? "none" : "";
     $("lofflbl").firstChild.textContent = this.checked ? "הקוד " : "קוד השבתה ";
@@ -767,7 +782,12 @@ function bindDial() {
     if (/^(100|101|102|104|110|112|911|999)$/.test(off) || /^(100|101|102|104|110|112|911|999)$/.test(on)) return toast("אי אפשר להשתמש במספר חירום");
     if (!tog && off === on) return toast("שני הקודים צריכים להיות שונים, או לסמן קוד אחד שמפעיל ומכבה");
     if (!pk.length) return toast("לא נבחרו אפליקציות");
-    var g = (pol().dial_codes || []).concat([{ name: $("dname").value.trim(), off: off, on: on, pkgs: pk }]);
+    var item = { name: $("dname").value.trim(), off: off, on: on, pkgs: pk };
+    var g = (pol().dial_codes || []).slice();
+    var clash = g.some(function (x, i) { return i !== S.editDial && [x.off, x.on].some(function (c) { return c === off || c === on; }); });
+    if (clash) return toast("הקוד כבר בשימוש בקבוצה אחרת");
+    if (S.editDial != null) g[S.editDial] = item; else g.push(item);
+    S.editDial = null;
     await savePolicy({ dial_codes: g }); tabTimes();
   };
 }
