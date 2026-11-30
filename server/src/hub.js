@@ -146,6 +146,7 @@ export class Hub extends DurableObject {
         at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS locations_dev ON locations(device_id, at);
+      CREATE TABLE IF NOT EXISTS icons (pkg TEXT PRIMARY KEY, at INTEGER);
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
       CREATE TABLE IF NOT EXISTS login_fail (key TEXT PRIMARY KEY, count INTEGER, since INTEGER);
     `);
@@ -415,6 +416,13 @@ export class Hub extends DurableObject {
       res.commands = cmds.map((c) => ({ id: c.id, type: c.type, args: c.args ? JSON.parse(c.args) : {} }));
     }
 
+    // Icons the panel does not have yet (apps with a launcher icon first).
+    const missing = this.all(
+      `SELECT a.pkg FROM apps a LEFT JOIN icons i ON i.pkg=a.pkg
+       WHERE a.device_id=? AND a.installed=1 AND i.pkg IS NULL ORDER BY a.launcher DESC, a.system LIMIT 40`, d.id
+    ).map((r) => r.pkg);
+    if (missing.length) res.needIcons = missing;
+
     if (fresh.status === "active" || fresh.status === "pending") {
       const rel = this.publishedRelease();
       if (rel && rel.version_code > (body.versionCode | 0)) {
@@ -452,6 +460,21 @@ export class Hub extends DurableObject {
     for (const r of this.all("SELECT pkg FROM apps WHERE device_id=? AND installed=1", d.id)) {
       if (!seen.has(r.pkg)) this.sql.exec("UPDATE apps SET installed=0 WHERE device_id=? AND pkg=?", d.id, r.pkg);
     }
+  }
+
+  /** Which of these packages this device really has (icons are accepted only for those). */
+  devicePkgs(id, pkgs) {
+    const out = [];
+    for (const p of pkgs.slice(0, 60)) {
+      if (this.one("SELECT 1 AS x FROM apps WHERE device_id=? AND pkg=?", id, String(p))) out.push(String(p));
+    }
+    return out;
+  }
+
+  iconsSaved(pkgs) {
+    const now = Date.now();
+    for (const p of pkgs) this.sql.exec("INSERT INTO icons(pkg,at) VALUES(?,?) ON CONFLICT(pkg) DO UPDATE SET at=excluded.at", p, now);
+    return { ok: true };
   }
 
   // ---------- admin API ----------

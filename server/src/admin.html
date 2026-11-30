@@ -82,6 +82,8 @@ th{color:var(--muted);font-weight:500;font-size:13px}
 .field .row input,.field .row select{flex:1;min-width:140px}
 select{padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--text);font:inherit}
 .live{color:var(--green);font-size:13px}
+.ico{width:36px;height:36px;border-radius:9px;flex:none;object-fit:contain}
+.ico.ph{display:inline-flex;align-items:center;justify-content:center;background:var(--chip);color:var(--muted);font-weight:600}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:30;padding:16px;overflow:auto}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
 .chip{font-size:12px;background:var(--chip);color:var(--muted);border-radius:99px;padding:1px 9px}
@@ -100,6 +102,9 @@ select{padding:9px 11px;border:1px solid var(--line);border-radius:9px;backgroun
 var API = "/mdm/api/admin";
 var S = { view: "devices", device: null, tab: "apps", filter: "visible", q: "", data: null };
 
+function ico(pkg, label) {
+  return '<img class="ico" loading="lazy" alt="" src="/mdm/icon/' + encodeURIComponent(pkg) + '.png" onerror="this.outerHTML=\'<span class=&quot;ico ph&quot;>' + h((label || pkg).trim().charAt(0).toUpperCase()).replace(/'/g, "") + '</span>\'">';
+}
 function h(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 function $(id) { return document.getElementById(id); }
 function toast(t) { var e = $("toast"); e.textContent = t; e.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(function () { e.classList.remove("show"); }, 2600); }
@@ -331,7 +336,7 @@ function shownApps() {
 function drawApps() {
   var list = shownApps();
   $("applist").innerHTML = list.length ? list.map(function (a) {
-    return '<div class="app"><div class="grow"><div class="name">' + h(a.label || a.pkg) + (a.state === "pending" ? ' <span class="tag pending">ממתינה</span>' : "") + (a.system ? ' <span class="tag">מערכת</span>' : "") +
+    return '<div class="app">' + ico(a.pkg, a.label) + '<div class="grow" style="min-width:0"><div class="name">' + h(a.label || a.pkg) + (a.state === "pending" ? ' <span class="tag pending">ממתינה</span>' : "") + (a.system ? ' <span class="tag">מערכת</span>' : "") +
       '</div><div class="pkg">' + h(a.pkg) + '</div></div><div class="seg"><button class="allow ' + (a.state === "allowed" ? "on" : "") + '" data-pkg="' + h(a.pkg) + '" data-s="allowed">מותרת</button>' +
       '<button class="block ' + (a.state === "blocked" || a.state === "pending" ? "on" : "") + '" data-pkg="' + h(a.pkg) + '" data-s="blocked">' + (a.state === "pending" ? "ממתינה" : "חסומה") + "</button></div></div>";
   }).join("") : '<div class="empty">אין אפליקציות להצגה</div>';
@@ -516,7 +521,7 @@ async function tabInstall() {
     }).join("") + "</table>" : '<div class="muted">אין עדיין קבצים. העלה APK בלשונית "התקנות" למעלה.</div>') +
     '<h3 style="margin-top:20px">הסרת אפליקציה</h3>' +
     (apps.length ? "<table>" + apps.map(function (a) {
-      return "<tr><td>" + h(a.label || a.pkg) + '<div class="pkg muted code">' + h(a.pkg) + '</div></td><td style="white-space:nowrap"><button class="b" data-launch="' + h(a.pkg) + '">פתח</button> <button class="b r" data-un="' + h(a.pkg) + '">הסר</button></td></tr>';
+      return '<tr><td><div class="row" style="flex-wrap:nowrap">' + ico(a.pkg, a.label) + "<div>" + h(a.label || a.pkg) + '<div class="pkg muted code">' + h(a.pkg) + '</div></div></div></td><td style="white-space:nowrap"><button class="b" data-launch="' + h(a.pkg) + '">פתח</button> <button class="b r" data-un="' + h(a.pkg) + '">הסר</button></td></tr>';
     }).join("") + "</table>" : '<div class="muted">אין אפליקציות שהמשתמש התקין.</div>');
   document.querySelectorAll("[data-inst]").forEach(function (b) {
     b.onclick = async function () { await api("/devices/" + d.id + "/command", { body: { type: "install", args: { file: b.dataset.inst } } }); toast("נשלח להתקנה"); };

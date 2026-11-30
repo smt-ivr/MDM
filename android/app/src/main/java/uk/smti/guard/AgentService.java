@@ -36,6 +36,7 @@ public class AgentService extends Service {
     private boolean locTypeOn;
     private long interval = 60_000;
     private volatile boolean quickNext;
+    private volatile boolean iconsBusy;
     private final Runnable loop = new Runnable() {
         @Override
         public void run() {
@@ -289,6 +290,23 @@ public class AgentService extends Service {
         if ("rejected".equals(status)) {
             Owner.release(this);
             return;
+        }
+
+        JSONArray needIcons = r.optJSONArray("needIcons");
+        if (needIcons != null && needIcons.length() > 0) {
+            // In the background, once per batch; the next sync asks for the rest.
+            final JSONArray list = needIcons;
+            if (!iconsBusy) {
+                iconsBusy = true;
+                new Thread(() -> {
+                    try {
+                        Icons.upload(this, list);
+                        if (list.length() >= 40) AgentService.syncSoon(this); // more are waiting
+                    } finally {
+                        iconsBusy = false;
+                    }
+                }, "icons").start();
+            }
         }
 
         // The update comes first and on its own, so a problem elsewhere never blocks fixing the app.

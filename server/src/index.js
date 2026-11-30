@@ -159,6 +159,33 @@ export default {
     if (path === "/api/device/ws" && method === "GET") {
       return h.fetch(req);
     }
+    if (path === "/api/device/icons" && method === "POST") {
+      const auth = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      const dev = await h.authDevice(req.headers.get("x-device-id"), auth);
+      if (!dev) return json({ error: "unauthorized" }, 401);
+      const b = await body(req);
+      const icons = b && typeof b.icons === "object" ? b.icons : {};
+      const ok = await h.devicePkgs(dev.id, Object.keys(icons));
+      const saved = [];
+      for (const pkg of ok) {
+        try {
+          const bin = Uint8Array.from(atob(String(icons[pkg])), (c) => c.charCodeAt(0));
+          if (bin.length < 50 || bin.length > 40000 || bin[0] !== 0x89 || bin[1] !== 0x50) continue; // PNG only
+          await env.FILES.put("icons/" + pkg + ".png", bin, { httpMetadata: { contentType: "image/png" } });
+          saved.push(pkg);
+        } catch {
+          // skip a bad icon
+        }
+      }
+      await h.iconsSaved(saved);
+      return json({ ok: true, saved: saved.length });
+    }
+    m = path.match(/^\/icon\/([A-Za-z0-9._]+)\.png$/);
+    if (m && method === "GET") {
+      const obj = await env.FILES.get("icons/" + m[1] + ".png");
+      if (!obj) return new Response("", { status: 404, headers: { "cache-control": "max-age=600" } });
+      return new Response(obj.body, { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } });
+    }
     if (path === "/api/device/sync" && method === "POST") {
       const auth = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       const res = await h.sync(req.headers.get("x-device-id"), auth, await body(req), ip);
