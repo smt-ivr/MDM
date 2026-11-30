@@ -216,6 +216,22 @@ public class MainActivity extends Activity {
             root.addView(ra);
         }
 
+        // Usage access, given once, so the panel sees which apps were used.
+        if ("active".equals(status) && !Usage.hasUsageAccess(this)) {
+            LinearLayout ua = cardBox();
+            ua.addView(text("כדי שמנהל המכשיר יראה אילו אפליקציות היו בשימוש, צריך לאשר פעם אחת גישה לנתוני שימוש.", 14, false));
+            Button go = button("פתיחת הגדרת גישה לשימוש", false);
+            go.setOnClickListener(v -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+                } catch (Exception e) {
+                    Toast.makeText(this, "המכשיר לא מאפשר את זה", Toast.LENGTH_LONG).show();
+                }
+            });
+            ua.addView(go);
+            root.addView(ua);
+        }
+
         // Dial codes as plain numbers need the call-redirection permission, given once.
         if (needsCallRole()) {
             LinearLayout cr = cardBox();

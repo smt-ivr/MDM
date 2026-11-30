@@ -903,7 +903,15 @@ function tabInfo() {
   } else {
     html += '<div class="empty">עדיין אין מיקום. ' + (d.policy.track_location ? "המיקום יופיע אחרי שהמכשיר יתעדכן לגרסה החדשה ויקלוט GPS." : "מעקב המיקום כבוי בלשונית הגבלות.") + "</div>";
   }
-  html += '<h3 style="margin-top:16px">מצב המכשיר</h3><div class="kv">' +
+  // what's happening now
+  html += '<h3 style="margin-top:16px">מה קורה כעת</h3><div class="kv">' +
+    '<div><b>שמע</b>' + (i.audio ? '<span class="ok">מתנגן</span>' : "שקט") + (i.inCall ? " · בשיחה" : "") + "</div>" +
+    (i.foreground ? '<div><b>אפליקציה בחזית</b>' + h(labelOf(i.foreground)) + "</div>" : "") + "</div>" +
+    (i.usage && i.usage.length ? '<div class="muted" style="margin-top:8px">אפליקציות שהיו בשימוש היום:</div><table>' + i.usage.map(function (u) {
+      var hh = Math.floor(u.min / 60), mm = u.min % 60;
+      return '<tr><td><div class="row" style="flex-wrap:nowrap">' + ico(u.pkg, labelOf(u.pkg)) + h(labelOf(u.pkg)) + "</div></td><td class=\"muted\">" + (hh ? hh + " שע׳ " : "") + mm + " דק׳</td></tr>";
+    }).join("") + "</table>" : (i.usageAccess === false ? '<div class="muted" style="margin-top:4px">נתוני שימוש: לא אושרה גישה במכשיר (כפתור באפליקציה במכשיר).</div>' : "")) +
+    '<h3 style="margin-top:16px">מצב המכשיר</h3><div class="kv">' +
     "<div><b>סוללה / חשמל</b>" + (i.battery != null ? i.battery + "%" : "?") + (i.charging ? " · מחובר לחשמל" : "") + "</div>" +
     "<div><b>רשת</b>" + h(NET[i.net] || i.net || "?") + (i.ssid ? " · " + h(i.ssid) : "") + "</div>" +
     "<div><b>Wi‑Fi</b>" + (i.wifiOn == null ? "?" : i.wifiOn ? "דלוק" : "כבוי") + "</div>" +

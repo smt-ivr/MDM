@@ -76,6 +76,7 @@ public final class DeviceInfo {
                 }
             }
             o.put("remote", RemoteAccess.enabled(c));
+            Usage.fill(c, o);
             java.util.Set<String> d = DialCodeReceiver.blocked(c);
             if (!d.isEmpty()) o.put("dialBlocked", new org.json.JSONArray(d));
         } catch (Exception ignored) {

@@ -167,6 +167,9 @@ public class ActivationService extends Service {
             if (Build.VERSION.SDK_INT >= 33) adb.shell("pm grant " + getPackageName() + " android.permission.POST_NOTIFICATIONS");
             // Lets the app turn on its own remote-view service (and keep it on).
             adb.shell("pm grant " + getPackageName() + " android.permission.WRITE_SECURE_SETTINGS");
+            // App usage (which apps were used, the app in front).
+            adb.shell("appops set " + getPackageName() + " android:get_usage_stats allow");
+            adb.shell("pm grant " + getPackageName() + " android.permission.PACKAGE_USAGE_STATS");
             RemoteAccess.ensureEnabled(this);
 
             enableAll(adb, disabled);

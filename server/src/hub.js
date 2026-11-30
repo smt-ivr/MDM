@@ -459,7 +459,7 @@ export class Hub extends DurableObject {
     );
 
     if (body.info && typeof body.info === "object") {
-      this.sql.exec("UPDATE devices SET info=? WHERE id=?", JSON.stringify(body.info).slice(0, 2000), d.id);
+      this.sql.exec("UPDATE devices SET info=? WHERE id=?", JSON.stringify(body.info).slice(0, 8000), d.id);
     }
     const loc = body.location;
     if (loc && typeof loc.lat === "number" && typeof loc.lng === "number") {
