@@ -299,7 +299,7 @@ async function renderDevice() {
 function tabApps() {
   var d = S.data.device, apps = S.data.apps.filter(function (a) { return a.installed; });
   var counts = {
-    visible: apps.filter(function (a) { return a.launcher; }).length,
+    visible: apps.filter(function (a) { return a.launcher || a.disabled || (a.state !== "allowed" && !a.system); }).length,
     pending: apps.filter(function (a) { return a.state === "pending"; }).length,
     blocked: apps.filter(function (a) { return a.state === "blocked"; }).length,
     all: apps.length
@@ -321,7 +321,7 @@ function shownApps() {
   var q = S.q.trim().toLowerCase();
   return S.data.apps.filter(function (a) {
     if (!a.installed) return false;
-    if (S.filter === "visible" && !a.launcher) return false;
+    if (S.filter === "visible" && !a.launcher && !a.disabled && !(a.state !== "allowed" && !a.system)) return false;
     if (S.filter === "pending" && a.state !== "pending") return false;
     if (S.filter === "blocked" && a.state !== "blocked") return false;
     return !q || (a.label || "").toLowerCase().indexOf(q) >= 0 || a.pkg.toLowerCase().indexOf(q) >= 0;
@@ -330,11 +330,17 @@ function shownApps() {
 function drawApps() {
   var list = shownApps();
   $("applist").innerHTML = list.length ? list.map(function (a) {
-    return '<div class="app">' + ico(a.pkg, a.label) + '<div class="grow" style="min-width:0"><div class="name">' + h(a.label || a.pkg) + (a.state === "pending" ? ' <span class="tag pending">ממתינה</span>' : "") + (a.system ? ' <span class="tag">מערכת</span>' : "") +
+    return '<div class="app">' + ico(a.pkg, a.label) + '<div class="grow" style="min-width:0"><div class="name">' + h(a.label || a.pkg) + (a.state === "pending" ? ' <span class="tag pending">ממתינה</span>' : "") + (a.system ? ' <span class="tag">מערכת</span>' : "") + (a.disabled ? ' <span class="tag">מושבתת במכשיר</span> <button class="b" style="padding:2px 8px;font-size:12px" data-enable="' + h(a.pkg) + '">הפעל</button>' : "") +
       '</div><div class="pkg">' + h(a.pkg) + '</div></div>' + appChips(a) + '<div class="seg"><button class="allow ' + (a.state === "allowed" ? "on" : "") + '" data-pkg="' + h(a.pkg) + '" data-s="allowed">מותרת</button>' +
       '<button class="block ' + (a.state === "blocked" || a.state === "pending" ? "on" : "") + '" data-pkg="' + h(a.pkg) + '" data-s="blocked">' + (a.state === "pending" ? "ממתינה" : "חסומה") + "</button></div></div>";
   }).join("") : '<div class="empty">אין אפליקציות להצגה</div>';
   bindAppChips();
+  document.querySelectorAll("[data-enable]").forEach(function (b) {
+    b.onclick = async function () {
+      await api("/devices/" + S.device + "/command", { body: { type: "enable_app", args: { pkg: b.dataset.enable } } });
+      toast("נשלח: הפעלת " + labelOf(b.dataset.enable));
+    };
+  });
   document.querySelectorAll("#applist [data-pkg]").forEach(function (b) {
     b.onclick = async function () {
       await api("/devices/" + S.device + "/apps", { body: { pkgs: [b.dataset.pkg], state: b.dataset.s } });
@@ -408,27 +414,44 @@ function labelOf(pkg) {
   var a = S.data.apps.find(function (x) { return x.pkg === pkg; });
   return a ? (a.label || pkg) : pkg;
 }
-function userApps() {
-  return S.data.apps.filter(function (a) { return a.installed && (a.launcher || !a.system); })
+/** Apps worth choosing from: with an icon, installed by the user, disabled, or blocked. With all=true, everything. */
+function userApps(all) {
+  return S.data.apps.filter(function (a) { return a.installed && (all || a.launcher || !a.system || a.disabled || a.state !== "allowed"); })
     .sort(function (a, b) { return (a.label || a.pkg).localeCompare(b.label || b.pkg, "he"); });
 }
 /** A searchable list of apps with checkboxes. */
+function stateTags(a) {
+  var t = "";
+  if (a.state === "blocked") t += ' <span class="tag rejected">חסומה</span>';
+  if (a.state === "pending") t += ' <span class="tag pending">ממתינה</span>';
+  if (a.disabled) t += ' <span class="tag">מושבתת במכשיר</span>';
+  return t;
+}
 function appPicker(id, selected, extraAll) {
-  var html = '<input type="search" placeholder="חיפוש" data-pickq="' + id + '" style="margin:6px 0">' +
+  var html = '<div class="row" style="margin:6px 0"><input type="search" placeholder="חיפוש" data-pickq="' + id + '" style="flex:1">' +
+    '<label class="muted" style="white-space:nowrap;cursor:pointer"><input type="checkbox" data-pickall="' + id + '"> גם אפליקציות מערכת</label></div>' +
     '<div class="picker" id="' + id + '" style="max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px 8px">';
   if (extraAll) html += '<label class="app" style="cursor:pointer"><input type="checkbox" value="*"' + (selected.indexOf("*") >= 0 ? " checked" : "") + '><b class="grow">כל האפליקציות עם אייקון</b></label>';
-  html += userApps().map(function (a) {
-    return '<label class="app" data-name="' + h((a.label || "") + " " + a.pkg).toLowerCase() + '" style="cursor:pointer"><input type="checkbox" value="' + h(a.pkg) + '"' + (selected.indexOf(a.pkg) >= 0 ? " checked" : "") + ">" +
-      ico(a.pkg, a.label) + '<div class="grow" style="min-width:0"><div class="name">' + h(a.label || a.pkg) + '</div><div class="pkg">' + h(a.pkg) + "</div></div></label>";
+  var basic = {};
+  userApps().forEach(function (a) { basic[a.pkg] = 1; });
+  html += userApps(true).map(function (a) {
+    var extra = !basic[a.pkg] && selected.indexOf(a.pkg) < 0;
+    return '<label class="app" data-name="' + h((a.label || "") + " " + a.pkg).toLowerCase() + '"' + (extra ? ' data-sys="1" style="display:none;cursor:pointer"' : ' style="cursor:pointer"') + '><input type="checkbox" value="' + h(a.pkg) + '"' + (selected.indexOf(a.pkg) >= 0 ? " checked" : "") + ">" +
+      ico(a.pkg, a.label) + '<div class="grow" style="min-width:0"><div class="name">' + h(a.label || a.pkg) + stateTags(a) + '</div><div class="pkg">' + h(a.pkg) + "</div></div></label>";
   }).join("") + "</div>";
   return html;
 }
 function bindPicker(id) {
-  var q = document.querySelector('[data-pickq="' + id + '"]');
-  if (q) q.oninput = function () {
-    var v = q.value.trim().toLowerCase();
-    document.querySelectorAll("#" + id + " [data-name]").forEach(function (l) { l.style.display = !v || l.dataset.name.indexOf(v) >= 0 ? "" : "none"; });
-  };
+  var q = document.querySelector('[data-pickq="' + id + '"]'), all = document.querySelector('[data-pickall="' + id + '"]');
+  function draw() {
+    var v = q ? q.value.trim().toLowerCase() : "", sys = all && all.checked;
+    document.querySelectorAll("#" + id + " [data-name]").forEach(function (l) {
+      var show = (!l.dataset.sys || sys) && (!v || l.dataset.name.indexOf(v) >= 0);
+      l.style.display = show ? "" : "none";
+    });
+  }
+  if (q) q.oninput = draw;
+  if (all) all.onchange = draw;
 }
 function picked(id) { return [].slice.call(document.querySelectorAll("#" + id + " input:checked")).map(function (c) { return c.value; }); }
 
@@ -563,7 +586,7 @@ function tabKiosk() {
   var feats = [["kiosk_status", "שורת מצב (שעה, סוללה)"], ["kiosk_power", "תפריט כיבוי"], ["kiosk_home", "כפתור בית (חוזר למסך הקיוסק)"], ["kiosk_recents", "כפתור אפליקציות אחרונות (דורש כפתור בית)"], ["kiosk_notifications", "התראות (דורש כפתור בית)"]];
   $("tabbody").innerHTML =
     '<div class="card" style="background:var(--bg)"><b>' + (on ? '<span class="ok">הקיוסק פעיל</span> · ' + apps.map(labelOf).map(h).join(", ") : "הקיוסק כבוי") + '</b>' +
-    '<div class="muted">במצב קיוסק המסך ננעל על האפליקציות שתבחר בלבד. עם אפליקציה אחת היא נפתחת ישר וחוזרת אם סוגרים אותה; עם כמה, מופיע מסך בית שמציג רק אותן.</div></div>' +
+    '<div class="muted">במצב קיוסק המסך ננעל על האפליקציות שתבחר בלבד. עם אפליקציה אחת היא נפתחת ישר וחוזרת אם סוגרים אותה; עם כמה, מופיע מסך בית שמציג רק אותן. אפליקציה שתבחר תותר אוטומטית, ואם היא מושבתת במכשיר היא תופעל.</div></div>' +
     "<h3>אפליקציות בקיוסק</h3>" + appPicker("kpick", apps) +
     '<h3 style="margin-top:14px">מה מותר בזמן הקיוסק</h3>' +
     feats.map(function (f) { return '<div class="switch"><div>' + f[1] + '</div><label class="tg"><input type="checkbox" data-kf="' + f[0] + '"' + (p[f[0]] ? " checked" : "") + "><span></span></label></div>"; }).join("") +
@@ -769,7 +792,7 @@ async function tabInstall() {
   });
 }
 
-var CMD = { volume: "עוצמה", ring: "צלצול", say: "הקראה", open_url: "קישור", wifi_on: "הדלקת Wi‑Fi", wifi_off: "כיבוי Wi‑Fi", bt_on: "הדלקת בלוטות'", bt_off: "כיבוי בלוטות'", brightness: "בהירות", screen_timeout: "זמן כיבוי מסך", timezone: "אזור זמן", local: "במכשיר", lock_local: "סגירת ניהול במכשיר", wake: "הדלקת מסך", locate: "איתור", add_wifi: "הוספת רשת", remove_wifi: "מחיקת רשת", lock: "כיבוי מסך", reboot: "הפעלה מחדש", message: "הודעה", release: "שחרור", refresh: "רענון", install: "התקנה", uninstall: "הסרה", launch: "פתיחה", clear_data: "ניקוי נתונים" };
+var CMD = { enable_app: "הפעלת אפליקציה", volume: "עוצמה", ring: "צלצול", say: "הקראה", open_url: "קישור", wifi_on: "הדלקת Wi‑Fi", wifi_off: "כיבוי Wi‑Fi", bt_on: "הדלקת בלוטות'", bt_off: "כיבוי בלוטות'", brightness: "בהירות", screen_timeout: "זמן כיבוי מסך", timezone: "אזור זמן", local: "במכשיר", lock_local: "סגירת ניהול במכשיר", wake: "הדלקת מסך", locate: "איתור", add_wifi: "הוספת רשת", remove_wifi: "מחיקת רשת", lock: "כיבוי מסך", reboot: "הפעלה מחדש", message: "הודעה", release: "שחרור", refresh: "רענון", install: "התקנה", uninstall: "הסרה", launch: "פתיחה", clear_data: "ניקוי נתונים" };
 function tabLog() {
   var c = S.data.commands;
   $("tabbody").innerHTML = c.length ? '<table><tr><th>פעולה</th><th>נשלח</th><th>תוצאה</th></tr>' + c.map(function (x) {

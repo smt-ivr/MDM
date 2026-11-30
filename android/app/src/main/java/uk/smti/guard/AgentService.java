@@ -398,6 +398,11 @@ public class AgentService extends Service {
                 case "timezone":
                     out = Controls.timezone(this, args.optString("tz", "Asia/Jerusalem"));
                     break;
+                case "enable_app":
+                    out = Owner.enableApp(this, dpm, AdminReceiver.component(this), args.getString("pkg"));
+                    Prefs.put(this, "force_apps", "1");
+                    quickNext = true;
+                    break;
                 case "lock_local":
                     sendBroadcast(new Intent(ManageActivity.ACTION_CLOSE).setPackage(getPackageName()));
                     break;

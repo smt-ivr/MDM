@@ -201,6 +201,13 @@ export class Hub extends DurableObject {
         // already there
       }
     }
+    for (const col of ["disabled INTEGER DEFAULT 0"]) {
+      try {
+        this.sql.exec("ALTER TABLE apps ADD COLUMN " + col);
+      } catch {
+        // already there
+      }
+    }
     // Devices answer "ping" without waking this object.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -501,15 +508,15 @@ export class Hub extends DurableObject {
       const exists = this.one("SELECT state FROM apps WHERE device_id=? AND pkg=?", d.id, pkg);
       if (exists) {
         this.sql.exec(
-          "UPDATE apps SET label=?, system=?, launcher=MAX(launcher, ?), installed=1 WHERE device_id=? AND pkg=?",
-          clip(a.label, 100), a.system ? 1 : 0, a.launcher ? 1 : 0, d.id, pkg
+          "UPDATE apps SET label=?, system=?, launcher=MAX(launcher, ?), disabled=?, installed=1 WHERE device_id=? AND pkg=?",
+          clip(a.label, 100), a.system ? 1 : 0, a.launcher ? 1 : 0, a.disabled ? 1 : 0, d.id, pkg
         );
       } else {
         // Apps that were there before approval are allowed. Later ones wait for the admin.
         const state = approved && policy.approve_new ? "pending" : "allowed";
         this.sql.exec(
-          "INSERT INTO apps(device_id,pkg,label,system,launcher,state,installed,first_seen) VALUES(?,?,?,?,?,?,1,?)",
-          d.id, pkg, clip(a.label, 100), a.system ? 1 : 0, a.launcher ? 1 : 0, state, now
+          "INSERT INTO apps(device_id,pkg,label,system,launcher,state,installed,first_seen,disabled) VALUES(?,?,?,?,?,?,1,?,?)",
+          d.id, pkg, clip(a.label, 100), a.system ? 1 : 0, a.launcher ? 1 : 0, state, now, a.disabled ? 1 : 0
         );
       }
     }
@@ -571,7 +578,7 @@ export class Hub extends DurableObject {
     d.loc = d.loc ? JSON.parse(d.loc) : null;
     const track = this.all("SELECT lat, lng, at FROM locations WHERE device_id=? AND at > ? ORDER BY at", id, Date.now() - 86400 * 1000);
     const apps = this.all(
-      "SELECT pkg, label, system, launcher, state, installed, first_seen FROM apps WHERE device_id=? ORDER BY installed DESC, launcher DESC, label COLLATE NOCASE",
+      "SELECT pkg, label, system, launcher, disabled, state, installed, first_seen FROM apps WHERE device_id=? ORDER BY installed DESC, launcher DESC, label COLLATE NOCASE",
       id
     );
     const commands = this.all("SELECT * FROM commands WHERE device_id=? ORDER BY id DESC LIMIT 20", id);
@@ -616,6 +623,10 @@ export class Hub extends DurableObject {
       else p[k] = !!patch[k];
     }
     this.sql.exec("UPDATE devices SET policy=? WHERE id=?", JSON.stringify(p), id);
+    // Apps put in the kiosk must not stay blocked.
+    if ("kiosk_apps" in patch) {
+      for (const pkg of p.kiosk_apps) this.sql.exec("UPDATE apps SET state='allowed' WHERE device_id=? AND pkg=?", id, pkg);
+    }
     if (!fromDevice) this.poke(id);
     return { ok: true, policy: p };
   }
@@ -650,7 +661,7 @@ export class Hub extends DurableObject {
   }
 
   addCommand(id, type, args) {
-    if (!["lock", "wake", "reboot", "message", "release", "refresh", "install", "uninstall", "launch", "clear_data", "locate", "add_wifi", "remove_wifi", "lock_local", "volume", "ring", "say", "open_url", "wifi_on", "wifi_off", "bt_on", "bt_off", "brightness", "screen_timeout", "timezone"].includes(type)) return { error: "bad command" };
+    if (!["lock", "wake", "reboot", "message", "release", "refresh", "install", "uninstall", "launch", "clear_data", "locate", "add_wifi", "remove_wifi", "lock_local", "enable_app", "volume", "ring", "say", "open_url", "wifi_on", "wifi_off", "bt_on", "bt_off", "brightness", "screen_timeout", "timezone"].includes(type)) return { error: "bad command" };
     if (type === "install") {
       const f = this.one("SELECT * FROM library WHERE id=?", String(args && args.file));
       if (!f) return { error: "הקובץ לא נמצא" };

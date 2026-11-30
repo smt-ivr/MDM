@@ -238,6 +238,8 @@ public final class Owner {
             }
             return;
         }
+        // Kiosk apps must be usable: show them if hidden, turn them on if disabled.
+        for (String k : apps) enableApp(c, dpm, admin, k);
         java.util.List<String> pkgs = new java.util.ArrayList<>(apps);
         pkgs.add(c.getPackageName());
         dpm.setLockTaskPackages(admin, pkgs.toArray(new String[0]));
@@ -261,6 +263,28 @@ public final class Owner {
             Prefs.put(c, "kiosk", sig);
             startKiosk(c, null);
         }
+    }
+
+    /** Makes an app usable again: not hidden, not disabled, not suspended. Returns a short result. */
+    public static String enableApp(Context c, DevicePolicyManager dpm, ComponentName admin, String pkg) {
+        StringBuilder r = new StringBuilder();
+        try {
+            if (dpm.isApplicationHidden(admin, pkg)) {
+                dpm.setApplicationHidden(admin, pkg, false);
+                r.append("הוצגה ");
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            android.content.pm.ApplicationInfo ai = c.getPackageManager().getApplicationInfo(pkg, android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES | android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS);
+            if (!ai.enabled) {
+                dpm.enableSystemApp(admin, pkg);
+                r.append("הופעלה ");
+            }
+        } catch (Exception e) {
+            r.append("לא ניתן להפעיל: ").append(e.getMessage()).append(' ');
+        }
+        return r.length() == 0 ? "כבר פעילה" : r.toString().trim();
     }
 
     static void applyProtected(Context c, DevicePolicyManager dpm, ComponentName admin, JSONObject p) {

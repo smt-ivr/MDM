@@ -39,7 +39,9 @@ public final class Apps {
     public static Set<String> launcherPackages(Context c) {
         Set<String> s = new HashSet<>();
         Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        for (ResolveInfo ri : c.getPackageManager().queryIntentActivities(i, PackageManager.MATCH_DISABLED_COMPONENTS)) {
+        // Also apps that are hidden or disabled, so they still count as "apps with an icon".
+        int flags = PackageManager.MATCH_DISABLED_COMPONENTS | PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS | PackageManager.MATCH_UNINSTALLED_PACKAGES;
+        for (ResolveInfo ri : c.getPackageManager().queryIntentActivities(i, flags)) {
             s.add(ri.activityInfo.packageName);
         }
         return s;
@@ -78,6 +80,7 @@ public final class Apps {
                 o.put("label", l == null ? ai.packageName : l.toString());
                 o.put("system", (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0);
                 if (launcher.contains(ai.packageName)) o.put("launcher", true);
+                if (!ai.enabled) o.put("disabled", true);
                 a.put(o);
             } catch (Exception ignored) {
             }
