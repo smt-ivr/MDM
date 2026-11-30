@@ -283,7 +283,8 @@ async function renderDevice() {
     (d.last_error ? '<div class="bad" style="margin-top:6px;font-size:13px">שגיאה מהמכשיר: ' + h(d.last_error) + "</div>" : "") +
     (S.pub && d.version_code < S.pub.versionCode ? '<div class="muted" style="margin-top:6px;color:var(--amber)">מחכה לעדכון לגרסה ' + h(S.pub.versionName) +
       (d.upd && d.upd.vc === S.pub.versionCode ? " · הקובץ הורד " + ago(d.upd.at) + " וההתקנה ממתינה" : " · עדיין לא הורד") +
-      (d.policy.agent_always === false ? " · המכשיר במצב חיסכון ומתעורר פעם ב‑15 דקות" : "") + "</div>" : "") +
+      (d.policy.agent_always === false ? " · המכשיר במצב חיסכון ומתעורר פעם ב‑15 דקות" : "") +
+      ' <button class="b" style="padding:3px 10px;font-size:13px" id="updnow">עדכן עכשיו</button></div>' : "") +
     (d.status === "pending" ? '<div class="row" style="margin-top:12px"><button class="b g" id="approve">אישור המכשיר</button><button class="b r" id="reject">דחייה</button></div>' : "") +
     "</div>";
   var tabs = [["apps", "אפליקציות"], ["net", "אינטרנט"], ["kiosk", "קיוסק"], ["times", "זמנים וקודים"], ["policy", "הגבלות"], ["info", "מיקום ומידע"], ["actions", "פעולות"], ["install", "התקנה"], ["log", "היסטוריה"]];
@@ -295,6 +296,10 @@ async function renderDevice() {
   $("rename").onclick = async function () {
     var n = prompt("שם חדש למכשיר", d.name); if (!n) return;
     await api("/devices/" + d.id + "/rename", { body: { name: n } }); renderDevice();
+  };
+  if ($("updnow")) $("updnow").onclick = async function () {
+    await api("/devices/" + d.id + "/command", { body: { type: "update_now" } });
+    toast(d.live ? "נשלח: המכשיר מוריד ומתקין עכשיו" : "נשלח. יבוצע כשהמכשיר יתחבר");
   };
   if ($("approve")) $("approve").onclick = async function () { await api("/devices/" + d.id + "/approve", { body: {} }); toast("אושר"); renderDevice(); };
   if ($("reject")) $("reject").onclick = async function () { if (!confirm("לדחות?")) return; await api("/devices/" + d.id + "/reject", { body: {} }); renderDevice(); };
@@ -943,7 +948,7 @@ async function tabInstall() {
   });
 }
 
-var CMD = { stop_ring: "הפסקת צלצול", enable_app: "הפעלת אפליקציה", volume: "עוצמה", ring: "צלצול", say: "הקראה", open_url: "קישור", wifi_on: "הדלקת Wi‑Fi", wifi_off: "כיבוי Wi‑Fi", bt_on: "הדלקת בלוטות'", bt_off: "כיבוי בלוטות'", brightness: "בהירות", screen_timeout: "זמן כיבוי מסך", timezone: "אזור זמן", local: "במכשיר", lock_local: "סגירת ניהול במכשיר", wake: "הדלקת מסך", locate: "איתור", add_wifi: "הוספת רשת", remove_wifi: "מחיקת רשת", lock: "כיבוי מסך", reboot: "הפעלה מחדש", message: "הודעה", release: "שחרור", refresh: "רענון", install: "התקנה", uninstall: "הסרה", launch: "פתיחה", clear_data: "ניקוי נתונים" };
+var CMD = { update_now: "עדכון מיידי", stop_ring: "הפסקת צלצול", enable_app: "הפעלת אפליקציה", volume: "עוצמה", ring: "צלצול", say: "הקראה", open_url: "קישור", wifi_on: "הדלקת Wi‑Fi", wifi_off: "כיבוי Wi‑Fi", bt_on: "הדלקת בלוטות'", bt_off: "כיבוי בלוטות'", brightness: "בהירות", screen_timeout: "זמן כיבוי מסך", timezone: "אזור זמן", local: "במכשיר", lock_local: "סגירת ניהול במכשיר", wake: "הדלקת מסך", locate: "איתור", add_wifi: "הוספת רשת", remove_wifi: "מחיקת רשת", lock: "כיבוי מסך", reboot: "הפעלה מחדש", message: "הודעה", release: "שחרור", refresh: "רענון", install: "התקנה", uninstall: "הסרה", launch: "פתיחה", clear_data: "ניקוי נתונים" };
 function tabLog() {
   var c = S.data.commands;
   $("tabbody").innerHTML = c.length ? '<table><tr><th>פעולה</th><th>נשלח</th><th>תוצאה</th></tr>' + c.map(function (x) {

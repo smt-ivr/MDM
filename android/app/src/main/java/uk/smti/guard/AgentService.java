@@ -339,7 +339,10 @@ public class AgentService extends Service {
 
         // The update comes first and on its own, so a problem elsewhere never blocks fixing the app.
         JSONObject upd = r.optJSONObject("update");
-        if (upd != null) selfUpdate(upd);
+        if (upd != null) {
+            Prefs.put(this, "last_update", upd.toString());
+            selfUpdate(upd);
+        }
 
         JSONObject policy = r.optJSONObject("policy");
         if (policy != null && Prefs.hasLocal(this)) {
@@ -422,6 +425,18 @@ public class AgentService extends Service {
                     Prefs.put(this, "force_apps", "1");
                     quickNext = true;
                     break;
+                case "update_now": {
+                    // Ignore the retry pause and install the newest version right away.
+                    Prefs.putLong(this, "upd_at", 0);
+                    String u = Prefs.get(this, "last_update");
+                    if (u == null) {
+                        out = "אין גרסה חדשה";
+                        break;
+                    }
+                    report(id, true, "מוריד ומתקין…");
+                    selfUpdate(new JSONObject(u));
+                    return;
+                }
                 case "lock_local":
                     sendBroadcast(new Intent(ManageActivity.ACTION_CLOSE).setPackage(getPackageName()));
                     break;
