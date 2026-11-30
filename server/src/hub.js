@@ -504,6 +504,12 @@ export class Hub extends DurableObject {
         });
       }
       delete res.policy.dial_codes;
+      // Momentary commands make no sense hours later (a ring at night): they expire after 10 minutes.
+      this.sql.exec(
+        `UPDATE commands SET done_at=?, ok=0, result='פג תוקף: המכשיר לא היה מחובר' WHERE device_id=? AND done_at IS NULL AND created_at < ?
+         AND type IN ('ring','say','wake','lock','open_url','locate','message','launch','volume','stop_ring','brightness')`,
+        now, d.id, now - 10 * 60 * 1000
+      );
       const cmds = this.all(
         "SELECT id, type, args FROM commands WHERE device_id=? AND done_at IS NULL AND (sent_at IS NULL OR sent_at < ?) ORDER BY id LIMIT 10",
         d.id, now - 5 * 60 * 1000
