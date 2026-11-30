@@ -725,7 +725,12 @@ function tabTimes() {
 // ---------- dial codes ----------
 function dialSection() {
   var groups = pol().dial_codes || [], blockedNow = (S.data.device.info || {}).dialBlocked || [];
-  return '<h3 style="margin-top:22px">קודי חיוג</h3><div class="muted">בוחרים אפליקציות ושני קודים. מקלידים בחייגן של המכשיר <b dir="ltr">*#*#קוד#*#*</b>: קוד ההשבתה מסתיר את האפליקציות, וקוד ההפעלה מחזיר אותן. עובד גם בלי אינטרנט. החייגן מזהה רק קודים במבנה הזה, ולכן לא מחייג אותם.</div>' +
+  var cc = (S.data.device.info || {}).callCodes;
+  return '<h3 style="margin-top:22px">קודי חיוג</h3><div class="muted">בוחרים אפליקציות ושני קודים. בחייגן של המכשיר יש שתי דרכים:<br>' +
+    '1. מקלידים <b dir="ltr">*#*#קוד#*#*</b> (בלי ללחוץ חיוג).<br>' +
+    '2. מקלידים רק את הקוד ולוחצים <b>חיוג</b>: השיחה מבוטלת והקוד מתבצע. צריך לאשר פעם אחת באפליקציה במכשיר "אישור קודים בחיוג רגיל" (אנדרואיד 10+). כל מספר אחר יוצא כרגיל, ושיחות חירום לא מושפעות.<br>' +
+    'קוד ההשבתה מסתיר את האפליקציות וקוד ההפעלה מחזיר אותן. עובד גם בלי אינטרנט. בחר קודים שאינם מספרי טלפון אמיתיים.</div>' +
+    (cc === true ? '<div class="ok" style="margin-top:6px">קודים בחיוג רגיל: פעיל במכשיר</div>' : cc === false ? '<div class="muted" style="margin-top:6px;color:var(--amber)">קודים בחיוג רגיל: עדיין לא אושר במכשיר (כפתור באפליקציה במכשיר)</div>' : "") +
     (groups.length ? "<table style=\"margin-top:8px\">" + groups.map(function (g, i) {
       var off = g.pkgs.some(function (p) { return blockedNow.indexOf(p) >= 0; });
       return "<tr><td><b>" + h(g.name || "קבוצה") + "</b>" + (off ? ' <span class="tag rejected">מושבתת עכשיו</span>' : "") + '<div class="muted">' + g.pkgs.map(labelOf).map(h).join(", ") + "</div></td>" +
@@ -744,6 +749,7 @@ function bindDial() {
   $("dadd").onclick = async function () {
     var off = $("doff").value.trim(), on = $("don").value.trim(), pk = picked("dpick");
     if (!/^[0-9]{3,16}$/.test(off) || !/^[0-9]{3,16}$/.test(on)) return toast("קודים: 3 עד 16 ספרות");
+    if (/^(100|101|102|104|110|112|911|999)$/.test(off) || /^(100|101|102|104|110|112|911|999)$/.test(on)) return toast("אי אפשר להשתמש במספר חירום");
     if (off === on) return toast("שני הקודים צריכים להיות שונים");
     if (!pk.length) return toast("לא נבחרו אפליקציות");
     var g = (pol().dial_codes || []).concat([{ name: $("dname").value.trim(), off: off, on: on, pkgs: pk }]);

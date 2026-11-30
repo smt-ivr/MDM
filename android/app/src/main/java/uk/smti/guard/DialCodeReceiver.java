@@ -19,12 +19,24 @@ public class DialCodeReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context c, Intent intent) {
-        if (intent.getData() == null || !Owner.isOwner(c)) return;
+        if (intent.getData() == null) return;
         String code = intent.getData().getHost();
         if (code == null) return;
+        PendingResult pr = goAsync();
+        if (!handle(c, code, pr::finish)) pr.finish();
+    }
+
+    /**
+     * Runs a dial code. Returns true when the code belongs to a group (the caller then cancels the call),
+     * false for any other number, which must go through untouched.
+     */
+    public static boolean handle(Context c, String code, Runnable done) {
+        if (code == null || !Owner.isOwner(c)) return false;
+        code = code.replaceAll("[^0-9]", "");
+        if (code.length() < 3) return false;
         JSONObject p = Prefs.policy(c);
         JSONArray groups = p == null ? null : p.optJSONArray("dialCodes");
-        if (groups == null) return;
+        if (groups == null) return false;
         String hash = Net.sha256(Prefs.deviceId(c) + ":dial:" + code);
         for (int i = 0; i < groups.length(); i++) {
             JSONObject g = groups.optJSONObject(i);
@@ -42,8 +54,8 @@ public class DialCodeReceiver extends BroadcastReceiver {
             }
             Prefs.put(c, "dial_blocked", String.join(",", blocked));
             String name = g.optString("name", "");
-            Toast.makeText(c, (off ? "הושבתו: " : "הופעלו: ") + (name.isEmpty() ? "אפליקציות" : name), Toast.LENGTH_LONG).show();
-            PendingResult pr = goAsync();
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
+                    Toast.makeText(c, (off ? "הושבתו: " : "הופעלו: ") + (name.isEmpty() ? "אפליקציות" : name), Toast.LENGTH_LONG).show());
             final JSONObject pol = p;
             new Thread(() -> {
                 try {
@@ -56,11 +68,12 @@ public class DialCodeReceiver extends BroadcastReceiver {
                     AgentService.syncSoon(c);
                 } catch (Exception ignored) {
                 } finally {
-                    pr.finish();
+                    if (done != null) done.run();
                 }
             }).start();
-            return;
+            return true;
         }
+        return false;
     }
 
     public static Set<String> blocked(Context c) {

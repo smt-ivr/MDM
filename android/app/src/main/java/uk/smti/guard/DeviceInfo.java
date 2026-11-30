@@ -69,6 +69,12 @@ public final class DeviceInfo {
         } catch (Exception ignored) {
         }
         try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                android.app.role.RoleManager rm = c.getSystemService(android.app.role.RoleManager.class);
+                if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_CALL_REDIRECTION)) {
+                    o.put("callCodes", rm.isRoleHeld(android.app.role.RoleManager.ROLE_CALL_REDIRECTION));
+                }
+            }
             java.util.Set<String> d = DialCodeReceiver.blocked(c);
             if (!d.isEmpty()) o.put("dialBlocked", new org.json.JSONArray(d));
         } catch (Exception ignored) {

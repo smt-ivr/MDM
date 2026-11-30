@@ -195,6 +195,23 @@ public class MainActivity extends Activity {
         }
         root.addView(info);
 
+        // Dial codes as plain numbers need the call-redirection permission, given once.
+        if (needsCallRole()) {
+            LinearLayout cr = cardBox();
+            cr.addView(text("כדי שקודי החיוג יעבדו גם כמספר רגיל (מקלידים את הקוד ולוחצים חיוג), צריך לאשר פעם אחת הרשאה.", 14, false));
+            Button allow = button("אישור קודים בחיוג רגיל", false);
+            allow.setOnClickListener(v -> {
+                try {
+                    android.app.role.RoleManager rm = getSystemService(android.app.role.RoleManager.class);
+                    startActivityForResult(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_CALL_REDIRECTION), 7);
+                } catch (Exception e) {
+                    Toast.makeText(this, "המכשיר לא מאפשר את זה", Toast.LENGTH_LONG).show();
+                }
+            });
+            cr.addView(allow);
+            root.addView(cr);
+        }
+
         if (Local.allowed(this)) {
             Button manage = button("ניהול המכשיר", true);
             manage.setOnClickListener(v -> askPin());
@@ -235,6 +252,30 @@ public class MainActivity extends Activity {
         });
         c.addView(rel);
         root.addView(c);
+    }
+
+    private boolean needsCallRole() {
+        if (Build.VERSION.SDK_INT < 29) return false;
+        JSONObject p = Prefs.policy(this);
+        org.json.JSONArray g = p == null ? null : p.optJSONArray("dialCodes");
+        if (g == null || g.length() == 0) return false;
+        try {
+            android.app.role.RoleManager rm = getSystemService(android.app.role.RoleManager.class);
+            return rm.isRoleAvailable(android.app.role.RoleManager.ROLE_CALL_REDIRECTION)
+                    && !rm.isRoleHeld(android.app.role.RoleManager.ROLE_CALL_REDIRECTION);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == 7) {
+            Toast.makeText(this, res == RESULT_OK ? "קודים בחיוג רגיל הופעלו" : "ההרשאה לא אושרה", Toast.LENGTH_LONG).show();
+            AgentService.syncSoon(this);
+            render();
+        }
     }
 
     /** PIN for the on-device management screen. 5 wrong tries lock it for 5 minutes. */
