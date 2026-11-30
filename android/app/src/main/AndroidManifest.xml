@@ -74,6 +74,13 @@
         </activity>
 
         <activity
+            android:name=".RingActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+
+        <activity
             android:name=".WakeActivity"
             android:excludeFromRecents="true"
             android:exported="false"

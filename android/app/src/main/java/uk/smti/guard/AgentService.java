@@ -375,6 +375,9 @@ public class AgentService extends Service {
                 case "ring":
                     out = Controls.ring(this, args.optInt("seconds", 15));
                     break;
+                case "stop_ring":
+                    out = Controls.stopRing();
+                    break;
                 case "say":
                     out = Controls.say(this, args.optString("text"));
                     break;

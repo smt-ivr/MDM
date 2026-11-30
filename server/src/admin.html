@@ -706,7 +706,8 @@ function tabActions() {
     '<button class="b" id="msg">שליחת הודעה למסך</button>' +
     "</div>" +
     '<h3 style="margin-top:18px">שליטה מהירה</h3><div class="grid">' +
-    '<button class="b" data-cmd="ring">צלצול לאיתור המכשיר</button>' +
+    '<button class="b" data-cmd="ring">צלצול לאיתור (15 שניות)</button>' +
+    '<button class="b r" data-cmd="stop_ring">הפסקת צלצול</button>' +
     '<button class="b" data-q="volume" data-a=\'{"mute":true}\'>השתקה</button>' +
     '<button class="b" data-cmd="wifi_on">הדלקת Wi‑Fi</button><button class="b" data-cmd="wifi_off">כיבוי Wi‑Fi</button>' +
     '<button class="b" data-cmd="bt_on">הדלקת בלוטות\'</button><button class="b" data-cmd="bt_off">כיבוי בלוטות\'</button>' +
@@ -792,7 +793,7 @@ async function tabInstall() {
   });
 }
 
-var CMD = { enable_app: "הפעלת אפליקציה", volume: "עוצמה", ring: "צלצול", say: "הקראה", open_url: "קישור", wifi_on: "הדלקת Wi‑Fi", wifi_off: "כיבוי Wi‑Fi", bt_on: "הדלקת בלוטות'", bt_off: "כיבוי בלוטות'", brightness: "בהירות", screen_timeout: "זמן כיבוי מסך", timezone: "אזור זמן", local: "במכשיר", lock_local: "סגירת ניהול במכשיר", wake: "הדלקת מסך", locate: "איתור", add_wifi: "הוספת רשת", remove_wifi: "מחיקת רשת", lock: "כיבוי מסך", reboot: "הפעלה מחדש", message: "הודעה", release: "שחרור", refresh: "רענון", install: "התקנה", uninstall: "הסרה", launch: "פתיחה", clear_data: "ניקוי נתונים" };
+var CMD = { stop_ring: "הפסקת צלצול", enable_app: "הפעלת אפליקציה", volume: "עוצמה", ring: "צלצול", say: "הקראה", open_url: "קישור", wifi_on: "הדלקת Wi‑Fi", wifi_off: "כיבוי Wi‑Fi", bt_on: "הדלקת בלוטות'", bt_off: "כיבוי בלוטות'", brightness: "בהירות", screen_timeout: "זמן כיבוי מסך", timezone: "אזור זמן", local: "במכשיר", lock_local: "סגירת ניהול במכשיר", wake: "הדלקת מסך", locate: "איתור", add_wifi: "הוספת רשת", remove_wifi: "מחיקת רשת", lock: "כיבוי מסך", reboot: "הפעלה מחדש", message: "הודעה", release: "שחרור", refresh: "רענון", install: "התקנה", uninstall: "הסרה", launch: "פתיחה", clear_data: "ניקוי נתונים" };
 function tabLog() {
   var c = S.data.commands;
   $("tabbody").innerHTML = c.length ? '<table><tr><th>פעולה</th><th>נשלח</th><th>תוצאה</th></tr>' + c.map(function (x) {

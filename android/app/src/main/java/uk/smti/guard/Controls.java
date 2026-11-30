@@ -53,8 +53,13 @@ public final class Controls {
         return "עוצמה " + level + "%";
     }
 
-    /** Loud alarm sound, to find the device. */
+    private static MediaPlayer ringer;
+    private static final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private static final Runnable autoStop = Controls::stopRing;
+
+    /** Loud alarm sound, to find the device. Stops by itself, from the panel, or with the button on the screen. */
     public static String ring(Context c, int seconds) {
+        stopRing(); // a second ring replaces the first, never plays on top of it
         try {
             dpm(c).setMasterVolumeMuted(admin(c), false);
         } catch (Exception ignored) {
@@ -70,17 +75,32 @@ public final class Controls {
             mp.setLooping(true);
             mp.prepare();
             mp.start();
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                try {
-                    mp.stop();
-                    mp.release();
-                } catch (Exception ignored) {
-                }
-            }, Math.max(3, Math.min(60, seconds)) * 1000L);
-            return "מצלצל";
+            synchronized (Controls.class) {
+                ringer = mp;
+            }
+            mainHandler.removeCallbacks(autoStop);
+            mainHandler.postDelayed(autoStop, Math.max(3, Math.min(60, seconds)) * 1000L);
+            c.startActivity(new Intent(c, RingActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return "מצלצל " + Math.max(3, Math.min(60, seconds)) + " שניות";
         } catch (Exception e) {
             return "אין צליל: " + e.getMessage();
         }
+    }
+
+    public static synchronized String stopRing() {
+        mainHandler.removeCallbacks(autoStop);
+        RingActivity.closeAll();
+        if (ringer == null) return "לא צלצל";
+        try {
+            ringer.stop();
+        } catch (Exception ignored) {
+        }
+        try {
+            ringer.release();
+        } catch (Exception ignored) {
+        }
+        ringer = null;
+        return "הצלצול הופסק";
     }
 
     public static String say(Context c, String text) {
