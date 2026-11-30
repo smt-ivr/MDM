@@ -197,7 +197,7 @@ public class MainActivity extends Activity {
 
         // Remote view needs the accessibility service, turned on once.
         JSONObject pol = Prefs.policy(this);
-        if ("active".equals(status) && (pol == null || pol.optBoolean("remote_screen", true)) && !RemoteAccess.enabled(this)) {
+        if ("active".equals(status) && pol != null && pol.optBoolean("remote_screen", false) && !RemoteAccess.enabled(this)) {
             LinearLayout ra = cardBox();
             ra.addView(text("כדי שמנהל המכשיר יוכל לראות ולשלוט במסך מרחוק, צריך להפעיל פעם אחת את SMT MDM בהגדרות הנגישות.", 14, false));
             if (Build.VERSION.SDK_INT >= 33) {

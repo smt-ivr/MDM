@@ -70,8 +70,8 @@ export const DEFAULT_POLICY = {
   schedules: [],
   // dial codes: [{name, pkgs, off: "1234", on: "5678"}] typed as *#*#code#*#* in the phone app
   dial_codes: [],
-  remote_screen: true, // the admin may view and control the screen (needs the accessibility service on the device)
-  remote_camera: true, // the admin may view the camera
+  remote_screen: false, // the admin may view and control the screen (needs the accessibility service on the device)
+  remote_camera: false, // the admin may view the camera
   remote_notice: false, // show a notice on the device while its screen is watched
   agent_always: true, // the agent runs all the time (instant changes); off = wakes every 15 minutes, nothing stays running
   // managing from the device itself

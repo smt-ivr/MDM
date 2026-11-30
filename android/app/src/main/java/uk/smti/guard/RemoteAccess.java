@@ -44,6 +44,30 @@ public class RemoteAccess extends AccessibilityService {
         return list != null && list.contains(c.getPackageName() + "/");
     }
 
+    /** Removes the service from the enabled list (needs WRITE_SECURE_SETTINGS). */
+    public static void disable(Context c) {
+        if (!enabled(c)) return;
+        if (c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        try {
+            String me = new ComponentName(c, RemoteAccess.class).flattenToString();
+            String list = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (list == null) return;
+            StringBuilder out = new StringBuilder();
+            for (String part : list.split(":")) {
+                if (part.isEmpty() || part.equals(me)) continue;
+                if (out.length() > 0) out.append(':');
+                out.append(part);
+            }
+            Settings.Secure.putString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, out.toString());
+        } catch (Exception ignored) {
+        }
+        RemoteAccess r = instance;
+        if (r != null) try {
+            r.disableSelf();
+        } catch (Exception ignored) {
+        }
+    }
+
     /** Turns the service on by itself when the app was given WRITE_SECURE_SETTINGS at activation. */
     public static void ensureEnabled(Context c) {
         if (enabled(c)) return;

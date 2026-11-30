@@ -40,7 +40,19 @@ input[type=text],input[type=password],input[type=search],textarea{width:100%;pad
 .tag{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;background:var(--chip);color:var(--muted);white-space:nowrap}
 .tag.pending{background:#fff3e0;color:#8a5200}.tag.active{background:#e6f4ea;color:#1e6b31}.tag.rejected{background:#fde8e6;color:#9b1f18}
 @media (prefers-color-scheme:dark){.tag.pending{background:#3a2c15;color:#f0b866}.tag.active{background:#173322;color:#7fd597}.tag.rejected{background:#3b1c1a;color:#f19a93}}
-.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:0 0 14px;overflow-x:auto}
+.pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.pill{background:var(--chip);border-radius:9px;padding:4px 10px;font-size:13px;color:var(--text)}
+.pill b{color:var(--muted);font-weight:500}
+.pill.ok{background:#e6f4ea;color:#1e6b31}.pill.bad{background:#fde8e6;color:#9b1f18}
+@media (prefers-color-scheme:dark){.pill.ok{background:#173322;color:#7fd597}.pill.bad{background:#3b1c1a;color:#f19a93}}
+.cap{border-radius:9px;padding:4px 10px;font-size:13px;border:1px solid var(--line)}
+.cap.on{background:#e6f4ea;color:#1e6b31;border-color:transparent}
+.cap.wait{color:var(--amber);border-color:var(--amber)}
+@media (prefers-color-scheme:dark){.cap.on{background:#173322;color:#7fd597}}
+.banner{background:var(--chip);border-radius:9px;padding:8px 12px;font-size:13px;color:var(--amber)}
+.tabgroup{display:inline-flex;gap:2px}
+.tabsep{width:1px;background:var(--line);margin:6px 8px;align-self:stretch}
+.tabs{display:flex;align-items:stretch;gap:2px;border-bottom:1px solid var(--line);margin:0 0 14px;overflow-x:auto}
 .tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:9px 12px;font:inherit;color:var(--muted);cursor:pointer;white-space:nowrap}
 .tabs button.on{border-bottom-color:var(--blue);color:var(--text);font-weight:600}
 .app{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--line)}
@@ -284,19 +296,36 @@ async function renderDevice() {
   if (!S.pub) { try { S.pub = (await api("/devices")).published; } catch (e) {} }
   S.data = data;
   var d = data.device;
-  var head = '<div class="card"><div class="row"><span class="dot ' + (d.online ? "on" : "") + '"></span><h2 class="grow" style="margin:0">' + h(d.name) +
-    ' <span class="tag ' + h(d.status) + '">' + h(STATUS[d.status] || d.status) + '</span></h2><button class="b" id="rename">שינוי שם</button></div>' +
-    '<div class="muted" style="margin-top:6px">' + h([d.manufacturer, d.model].filter(Boolean).join(" ")) + " · אנדרואיד " + h(d.android) + " · גרסת אפליקציה " + h(d.version_name || "?") +
-    (d.live ? ' · <span class="live">● מחובר בזמן אמת</span>' : " · נראה " + ago(d.last_seen)) + " · " + (d.is_owner ? '<span class="ok">מנהל מכשיר</span>' : '<span class="bad">לא מנהל מכשיר</span>') + "</div>" +
-    (d.last_error ? '<div class="bad" style="margin-top:6px;font-size:13px">שגיאה מהמכשיר: ' + h(d.last_error) + "</div>" : "") +
-    (S.pub && d.version_code < S.pub.versionCode ? '<div class="muted" style="margin-top:6px;color:var(--amber)">מחכה לעדכון לגרסה ' + h(S.pub.versionName) +
-      (d.upd && d.upd.vc === S.pub.versionCode ? " · הקובץ הורד " + ago(d.upd.at) + " וההתקנה ממתינה" : " · עדיין לא הורד") +
-      (d.policy.agent_always === false ? " · המכשיר במצב חיסכון ומתעורר פעם ב‑15 דקות" : "") +
+  var i = d.info || {};
+  var pills = [];
+  if (i.battery != null) pills.push(["סוללה", i.battery + "%" + (i.charging ? " ⚡" : ""), i.battery < 20 && !i.charging ? "bad" : ""]);
+  pills.push(["רשת", ({ wifi: "Wi‑Fi", cellular: "סלולרי", ethernet: "כבל" }[i.net] || (d.live ? "—" : "לא ידוע")) + (i.ssid ? " · " + i.ssid : ""), i.net ? "" : ""]);
+  if (i.audio) pills.push(["שמע", "מתנגן", "ok"]);
+  if (i.foreground) pills.push(["בחזית", labelOf(i.foreground), ""]);
+  if (d.loc) pills.push(["מיקום", ago(d.loc.at), ""]);
+  var pill = function (p) { return '<span class="pill ' + (p[2] || "") + '"><b>' + h(p[0]) + "</b> " + h(p[1]) + "</span>"; };
+  var caps = [];
+  if (d.policy.remote_screen) caps.push(i.remote ? '<span class="cap on">מסך מרחוק</span>' : '<span class="cap wait">מסך — ממתין לאישור במכשיר</span>');
+  if (d.policy.remote_camera) caps.push(i.cam ? '<span class="cap on">מצלמה</span>' : '<span class="cap wait">מצלמה — ממתין</span>');
+  var head = '<div class="card dev-head"><div class="row"><span class="dot ' + (d.online ? "on" : "") + '"></span><div class="grow"><div class="row" style="gap:8px"><h2 style="margin:0">' + h(d.name) +
+    '</h2><span class="tag ' + h(d.status) + '">' + h(STATUS[d.status] || d.status) + "</span>" + (d.live ? '<span class="live">● חי</span>' : '<span class="muted" style="font-size:13px">נראה ' + ago(d.last_seen) + "</span>") + "</div>" +
+    '<div class="muted" style="font-size:13px;margin-top:2px">' + h([d.manufacturer, d.model].filter(Boolean).join(" ")) + " · אנדרואיד " + h(d.android) + " · אפליקציה " + h(d.version_name || "?") + (d.is_owner ? "" : ' · <span class="bad">לא מנהל מכשיר</span>') + "</div></div>" +
+    '<button class="b" id="rename">שינוי שם</button></div>' +
+    '<div class="pills">' + pills.map(pill).join("") + caps.join("") + "</div>" +
+    (d.last_error ? '<div class="bad" style="margin-top:8px;font-size:13px">שגיאה מהמכשיר: ' + h(d.last_error) + "</div>" : "") +
+    (S.pub && d.version_code < S.pub.versionCode ? '<div class="banner" style="margin-top:8px">מחכה לעדכון לגרסה ' + h(S.pub.versionName) +
+      (d.upd && d.upd.vc === S.pub.versionCode ? " · הקובץ הורד " + ago(d.upd.at) + " וההתקנה ממתינה" : "") +
+      (d.policy.agent_always === false ? " · מצב חיסכון (מתעורר כל 15 דק׳)" : "") +
       ' <button class="b" style="padding:3px 10px;font-size:13px" id="updnow">עדכן עכשיו</button></div>' : "") +
     (d.status === "pending" ? '<div class="row" style="margin-top:12px"><button class="b g" id="approve">אישור המכשיר</button><button class="b r" id="reject">דחייה</button></div>' : "") +
     "</div>";
-  var tabs = [["screen", "מסך"], ["camera", "מצלמה"], ["apps", "אפליקציות"], ["net", "אינטרנט"], ["kiosk", "קיוסק"], ["times", "זמנים וקודים"], ["policy", "הגבלות"], ["info", "מיקום ומידע"], ["actions", "פעולות"], ["install", "התקנה"], ["log", "היסטוריה"]];
-  var body = '<div class="card"><div class="tabs">' + tabs.map(function (t) { return '<button data-tab="' + t[0] + '" class="' + (S.tab === t[0] ? "on" : "") + '">' + t[1] + "</button>"; }).join("") + "</div>" +
+  var groups = [["שליטה", [["apps", "אפליקציות"], ["net", "אינטרנט"], ["kiosk", "קיוסק"], ["times", "זמנים וקודים"], ["policy", "הגבלות"]]],
+    ["חי", [["screen", "מסך"], ["camera", "מצלמה"], ["actions", "פעולות"]]],
+    ["מידע", [["info", "מיקום ומידע"], ["install", "התקנה"], ["log", "היסטוריה"]]]];
+  var tabsHtml = groups.map(function (g) {
+    return '<span class="tabgroup">' + g[1].map(function (t) { return '<button data-tab="' + t[0] + '" class="' + (S.tab === t[0] ? "on" : "") + '">' + t[1] + "</button>"; }).join("") + "</span>";
+  }).join('<span class="tabsep"></span>');
+  var body = '<div class="card"><div class="tabs">' + tabsHtml + "</div>" +
     '<div id="tabbody"></div></div>';
   $("app").innerHTML = shell(head + body);
   bindShell();

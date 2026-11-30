@@ -170,7 +170,7 @@ public class ActivationService extends Service {
             // App usage (which apps were used, the app in front).
             adb.shell("appops set " + getPackageName() + " android:get_usage_stats allow");
             adb.shell("pm grant " + getPackageName() + " android.permission.PACKAGE_USAGE_STATS");
-            RemoteAccess.ensureEnabled(this);
+            // Accessibility and camera stay off until the admin turns them on in the panel.
 
             enableAll(adb, disabled);
             disabled.clear();

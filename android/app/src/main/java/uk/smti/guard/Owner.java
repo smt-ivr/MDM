@@ -407,12 +407,21 @@ public final class Owner {
             err.append("camera ");
         }
         grantSelf(c, dpm, admin);
-        if (policy.optBoolean("remote_screen", true)) RemoteAccess.ensureEnabled(c);
-        // Camera for remote view: a Device Owner can grant this permission (works on any device).
+
+        // Remote screen (accessibility) — off unless the admin turned it on; turning off disables it on the device.
+        if (policy.optBoolean("remote_screen", false)) {
+            RemoteAccess.ensureEnabled(c);
+        } else {
+            RemoteAccess.disable(c);
+            ScreenShare.set(c, null, false);
+        }
+
+        // Remote camera — a Device Owner grants or denies this permission (works on any device).
         try {
-            if (policy.optBoolean("remote_camera", true) && c.checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                dpm.setPermissionGrantState(admin, c.getPackageName(), android.Manifest.permission.CAMERA, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED);
-            }
+            boolean want = policy.optBoolean("remote_camera", false);
+            dpm.setPermissionGrantState(admin, c.getPackageName(), android.Manifest.permission.CAMERA,
+                    want ? DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED : DevicePolicyManager.PERMISSION_GRANT_STATE_DENIED);
+            if (!want) CameraService.stop(c);
         } catch (Exception ignored) {
         }
         try {
