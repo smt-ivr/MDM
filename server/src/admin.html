@@ -736,18 +736,20 @@ function dialSection() {
   var groups = pol().dial_codes || [], blockedNow = (S.data.device.info || {}).dialBlocked || [];
   var cc = (S.data.device.info || {}).callCodes;
   return '<h3 style="margin-top:22px">קודי חיוג</h3><div class="muted">בוחרים אפליקציות ושני קודים. בחייגן של המכשיר יש שתי דרכים:<br>' +
-    '1. מקלידים <b dir="ltr">*#*#קוד#*#*</b> (בלי ללחוץ חיוג).<br>' +
+    '1. מקלידים <b dir="ltr">*#*#קוד#*#*</b> (בלי ללחוץ חיוג), למשל <span dir="ltr">*#*#1234#*#*</span>.<br>' +
     '2. מקלידים רק את הקוד ולוחצים <b>חיוג</b>: השיחה מבוטלת והקוד מתבצע. צריך לאשר פעם אחת באפליקציה במכשיר "אישור קודים בחיוג רגיל" (אנדרואיד 10+). כל מספר אחר יוצא כרגיל, ושיחות חירום לא מושפעות.<br>' +
     'קוד ההשבתה מסתיר את האפליקציות וקוד ההפעלה מחזיר אותן. עובד גם בלי אינטרנט. בחר קודים שאינם מספרי טלפון אמיתיים.</div>' +
     (cc === true ? '<div class="ok" style="margin-top:6px">קודים בחיוג רגיל: פעיל במכשיר</div>' : cc === false ? '<div class="muted" style="margin-top:6px;color:var(--amber)">קודים בחיוג רגיל: עדיין לא אושר במכשיר (כפתור באפליקציה במכשיר)</div>' : "") +
     (groups.length ? "<table style=\"margin-top:8px\">" + groups.map(function (g, i) {
       var off = g.pkgs.some(function (p) { return blockedNow.indexOf(p) >= 0; });
       return "<tr><td><b>" + h(g.name || "קבוצה") + "</b>" + (off ? ' <span class="tag rejected">מושבתת עכשיו</span>' : "") + '<div class="muted">' + g.pkgs.map(labelOf).map(h).join(", ") + "</div></td>" +
-        '<td>השבתה: <span class="code" dir="ltr">*#*#' + h(g.off) + '#*#*</span><br>הפעלה: <span class="code" dir="ltr">*#*#' + h(g.on) + '#*#*</span></td><td><button class="b r" data-deldial="' + i + '">מחיקה</button></td></tr>';
+        '<td>' + (g.off === g.on ? 'הפעלה וכיבוי: <span class="code" dir="ltr">' + h(g.off) + "</span>" :
+          'השבתה: <span class="code" dir="ltr">' + h(g.off) + '</span><br>הפעלה: <span class="code" dir="ltr">' + h(g.on) + "</span>") + "</td>" + '<td><button class="b r" data-deldial="' + i + '">מחיקה</button></td></tr>';
     }).join("") + "</table>" : '<div class="empty">אין קודי חיוג</div>') +
     '<div class="card" style="margin-top:12px;background:var(--bg)"><h3>קבוצה חדשה</h3><input type="text" id="dname" placeholder="שם, למשל: משחקים">' +
-    '<div class="row" style="margin-top:8px"><label>קוד השבתה <input type="text" id="doff" inputmode="numeric" dir="ltr" placeholder="1234" style="width:120px"></label>' +
-    '<label>קוד הפעלה <input type="text" id="don" inputmode="numeric" dir="ltr" placeholder="5678" style="width:120px"></label></div>' +
+    '<label class="row" style="margin-top:8px;cursor:pointer"><input type="checkbox" id="dtog"> קוד אחד שמפעיל ומכבה (כל הקשה מחליפה מצב)</label>' +
+    '<div class="row" style="margin-top:8px"><label id="lofflbl">קוד השבתה <input type="text" id="doff" inputmode="numeric" dir="ltr" placeholder="1234" style="width:120px"></label>' +
+    '<label id="donlbl">קוד הפעלה <input type="text" id="don" inputmode="numeric" dir="ltr" placeholder="5678" style="width:120px"></label></div>' +
     '<div class="muted" style="margin-top:8px">אילו אפליקציות:</div>' + appPicker("dpick", []) + '<button class="b p" id="dadd" style="margin-top:8px">הוספת קבוצה</button></div>';
 }
 function bindDial() {
@@ -755,11 +757,15 @@ function bindDial() {
   document.querySelectorAll("[data-deldial]").forEach(function (b) {
     b.onclick = async function () { var g = pol().dial_codes.slice(); g.splice(+b.dataset.deldial, 1); await savePolicy({ dial_codes: g }); tabTimes(); };
   });
+  $("dtog").onchange = function () {
+    $("donlbl").style.display = this.checked ? "none" : "";
+    $("lofflbl").firstChild.textContent = this.checked ? "הקוד " : "קוד השבתה ";
+  };
   $("dadd").onclick = async function () {
-    var off = $("doff").value.trim(), on = $("don").value.trim(), pk = picked("dpick");
+    var tog = $("dtog").checked, off = $("doff").value.trim(), on = tog ? off : $("don").value.trim(), pk = picked("dpick");
     if (!/^[0-9]{3,16}$/.test(off) || !/^[0-9]{3,16}$/.test(on)) return toast("קודים: 3 עד 16 ספרות");
     if (/^(100|101|102|104|110|112|911|999)$/.test(off) || /^(100|101|102|104|110|112|911|999)$/.test(on)) return toast("אי אפשר להשתמש במספר חירום");
-    if (off === on) return toast("שני הקודים צריכים להיות שונים");
+    if (!tog && off === on) return toast("שני הקודים צריכים להיות שונים, או לסמן קוד אחד שמפעיל ומכבה");
     if (!pk.length) return toast("לא נבחרו אפליקציות");
     var g = (pol().dial_codes || []).concat([{ name: $("dname").value.trim(), off: off, on: on, pkgs: pk }]);
     await savePolicy({ dial_codes: g }); tabTimes();

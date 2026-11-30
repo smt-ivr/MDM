@@ -89,7 +89,8 @@ function cleanList(k, v) {
   }
   if (k === "dial_codes") {
     const code = (x) => (/^[0-9]{3,16}$/.test(String(x || "")) ? String(x) : "");
-    return v.slice(0, 50).filter((r) => r && Array.isArray(r.pkgs) && code(r.off) && code(r.on) && r.off !== r.on).map((r) => ({
+    // off === on means one code that switches the group on and off.
+    return v.slice(0, 50).filter((r) => r && Array.isArray(r.pkgs) && code(r.off) && code(r.on)).map((r) => ({
       name: clip(r.name || "", 60), pkgs: r.pkgs.slice(0, 500).map((p) => clip(p, 200)), off: code(r.off), on: code(r.on),
     }));
   }

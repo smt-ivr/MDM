@@ -41,10 +41,18 @@ public class DialCodeReceiver extends BroadcastReceiver {
         for (int i = 0; i < groups.length(); i++) {
             JSONObject g = groups.optJSONObject(i);
             if (g == null) continue;
-            boolean off = hash.equals(g.optString("off"));
-            boolean on = hash.equals(g.optString("on"));
-            if (!off && !on) continue;
+            boolean isOff = hash.equals(g.optString("off"));
+            boolean isOn = hash.equals(g.optString("on"));
+            if (!isOff && !isOn) continue;
             Set<String> blocked = blocked(c);
+            JSONArray gp = g.optJSONArray("pkgs");
+            if (isOff && isOn) {
+                // One code for both: switch to the other state.
+                boolean nowOff = false;
+                if (gp != null) for (int j = 0; j < gp.length(); j++) if (blocked.contains(gp.optString(j))) nowOff = true;
+                isOff = !nowOff;
+            }
+            final boolean off = isOff;
             Set<String> allowed = allowedOverride(c);
             JSONArray pkgs = g.optJSONArray("pkgs");
             if (pkgs != null) {
