@@ -264,6 +264,11 @@ export default {
 
     if (path.startsWith("/api/admin/")) {
       if (!(await isAdmin(req, env))) return json({ error: "login" }, 401);
+      if (/^\/api\/admin\/screen\/[A-Za-z0-9-]+$/.test(path) && method === "GET") {
+        const origin = req.headers.get("origin");
+        if (origin && origin !== url.origin) return json({ error: "origin" }, 403);
+        return h.fetch(req);
+      }
       // Requests that change things must come from the panel itself.
       if (method !== "GET") {
         const origin = req.headers.get("origin");

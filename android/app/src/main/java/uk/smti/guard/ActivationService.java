@@ -165,6 +165,9 @@ public class ActivationService extends Service {
             adb.shell("dumpsys deviceidle whitelist +" + getPackageName());
             adb.shell("cmd appops set " + getPackageName() + " RUN_ANY_IN_BACKGROUND allow");
             if (Build.VERSION.SDK_INT >= 33) adb.shell("pm grant " + getPackageName() + " android.permission.POST_NOTIFICATIONS");
+            // Lets the app turn on its own remote-view service (and keep it on).
+            adb.shell("pm grant " + getPackageName() + " android.permission.WRITE_SECURE_SETTINGS");
+            RemoteAccess.ensureEnabled(this);
 
             enableAll(adb, disabled);
             disabled.clear();

@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SMT MDM</string>
+    <string name="remote_desc">צפייה ושליטה מרחוק מממשק הניהול של המכשיר. המסך משותף רק כשמנהל המכשיר צופה בו, ומופיעה על כך התראה.</string>
 </resources>

@@ -407,6 +407,7 @@ public final class Owner {
             err.append("camera ");
         }
         grantSelf(c, dpm, admin);
+        if (policy.optBoolean("remote_screen", true)) RemoteAccess.ensureEnabled(c);
         try {
             applyExtras(c, dpm, admin, policy, err);
         } catch (Throwable t) {

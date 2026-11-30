@@ -18,6 +18,10 @@ public final class Live {
 
     public interface Listener {
         void onSync();
+
+        /** A JSON message from the panel (live screen control). */
+        default void onMessage(org.json.JSONObject m) {
+        }
     }
 
     private final Context ctx;
@@ -73,7 +77,14 @@ public final class Live {
 
             @Override
             public void onMessage(WebSocket w, String text) {
-                if ("sync".equals(text)) listener.onSync();
+                if ("sync".equals(text)) {
+                    listener.onSync();
+                } else if (text.startsWith("{")) {
+                    try {
+                        listener.onMessage(new org.json.JSONObject(text));
+                    } catch (Exception ignored) {
+                    }
+                }
             }
 
             @Override
@@ -95,6 +106,15 @@ public final class Live {
         if (stopped) return;
         handler.postDelayed(this::connect, backoff);
         backoff = Math.min(backoff * 2, 120_000);
+    }
+
+    /** Sends binary data (a screen frame) to the server. */
+    public boolean sendBytes(byte[] b) {
+        WebSocket w = ws;
+        if (w == null || !open) return false;
+        // Do not pile up frames on a slow connection.
+        if (w.queueSize() > 400_000) return false;
+        return w.send(okio.ByteString.of(b));
     }
 
     /** Called after a successful sync: reconnect right away if the socket is down. */

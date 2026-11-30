@@ -70,6 +70,8 @@ export const DEFAULT_POLICY = {
   schedules: [],
   // dial codes: [{name, pkgs, off: "1234", on: "5678"}] typed as *#*#code#*#* in the phone app
   dial_codes: [],
+  remote_screen: true, // the admin may view and control the screen (needs the accessibility service on the device)
+  remote_notice: false, // show a notice on the device while its screen is watched
   agent_always: true, // the agent runs all the time (instant changes); off = wakes every 15 minutes, nothing stays running
   // managing from the device itself
   local_admin: false, // a management screen inside the app, behind a PIN
@@ -295,6 +297,17 @@ export class Hub extends DurableObject {
   /** WebSocket from a device: the server tells it "sync" the moment something changes. */
   async fetch(req) {
     if (req.headers.get("upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
+    // The panel watching a device screen (the worker already checked the admin login).
+    const sm = new URL(req.url).pathname.match(/\/api\/admin\/screen\/([A-Za-z0-9-]+)$/);
+    if (sm) {
+      const id = sm[1];
+      if (!this.one("SELECT id FROM devices WHERE id=?", id)) return new Response("not found", { status: 404 });
+      const pair = new WebSocketPair();
+      this.ctx.acceptWebSocket(pair[1], ["admin:" + id]);
+      pair[1].serializeAttachment({ admin: id, at: Date.now() });
+      this.toDevice(id, JSON.stringify({ t: "screen", on: true }));
+      return new Response(null, { status: 101, webSocket: pair[0] });
+    }
     const auth = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
     const d = await this.authDevice(req.headers.get("x-device-id"), auth);
     if (!d) return new Response("unauthorized", { status: 401 });
@@ -308,11 +321,44 @@ export class Hub extends DurableObject {
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1], [d.id]);
     pair[1].serializeAttachment({ at: Date.now() });
+    if (this.ctx.getWebSockets("admin:" + d.id).length) {
+      try {
+        pair[1].send(JSON.stringify({ t: "screen", on: true }));
+      } catch {
+        // not open yet
+      }
+    }
     this.sql.exec("UPDATE devices SET last_seen=? WHERE id=?", Date.now(), d.id);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
-  webSocketMessage() {}
+  toDevice(id, msg) {
+    for (const ws of this.ctx.getWebSockets(id)) {
+      try {
+        ws.send(msg);
+      } catch {
+        // closed
+      }
+    }
+  }
+
+  /** Relays between the panel and the device: screen frames up, taps and keys down. */
+  webSocketMessage(ws, msg) {
+    const att = ws.deserializeAttachment() || {};
+    if (att.admin) {
+      if (typeof msg === "string" && msg.length < 4000) this.toDevice(att.admin, msg);
+      return;
+    }
+    const id = this.ctx.getTags(ws)[0];
+    if (!id || id.startsWith("admin:")) return;
+    for (const a of this.ctx.getWebSockets("admin:" + id)) {
+      try {
+        a.send(msg);
+      } catch {
+        // closed
+      }
+    }
+  }
 
   webSocketClose(ws, code) {
     try {
@@ -320,6 +366,16 @@ export class Hub extends DurableObject {
     } catch {
       // already closed
     }
+    const att = ws.deserializeAttachment() || {};
+    if (att.admin) {
+      // Stop the screen when nobody watches any more.
+      const left = this.ctx.getWebSockets("admin:" + att.admin).filter((x) => x !== ws && x.readyState === 1);
+      if (!left.length) this.toDevice(att.admin, JSON.stringify({ t: "screen", on: false }));
+    }
+  }
+
+  webSocketError(ws) {
+    this.webSocketClose(ws, 1011);
   }
 
   /** Live = an open socket that answered a "ping" in the last 100 seconds (a sleeping car unit stops pinging). */
@@ -711,7 +767,7 @@ export class Hub extends DurableObject {
   }
 
   addCommand(id, type, args) {
-    if (!["lock", "wake", "reboot", "message", "release", "refresh", "install", "uninstall", "launch", "clear_data", "locate", "add_wifi", "remove_wifi", "lock_local", "enable_app", "update_now", "volume", "ring", "stop_ring", "say", "open_url", "wifi_on", "wifi_off", "bt_on", "bt_off", "brightness", "screen_timeout", "timezone"].includes(type)) return { error: "bad command" };
+    if (!["lock", "wake", "reboot", "message", "release", "refresh", "install", "uninstall", "launch", "clear_data", "locate", "add_wifi", "remove_wifi", "lock_local", "enable_app", "update_now", "enable_remote", "volume", "ring", "stop_ring", "say", "open_url", "wifi_on", "wifi_off", "bt_on", "bt_off", "brightness", "screen_timeout", "timezone"].includes(type)) return { error: "bad command" };
     if (type === "install") {
       const f = this.one("SELECT * FROM library WHERE id=?", String(args && args.file));
       if (!f) return { error: "הקובץ לא נמצא" };

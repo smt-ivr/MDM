@@ -131,9 +131,23 @@ public class AgentService extends Service {
         f.addDataScheme("package");
         registerReceiver(packages, f);
 
-        live = new Live(this, handler, () -> {
-            handler.removeCallbacks(loop);
-            handler.post(loop);
+        live = new Live(this, handler, new Live.Listener() {
+            @Override
+            public void onSync() {
+                handler.removeCallbacks(loop);
+                handler.post(loop);
+            }
+
+            @Override
+            public void onMessage(JSONObject m) {
+                if ("screen".equals(m.optString("t"))) {
+                    JSONObject p = Prefs.policy(AgentService.this);
+                    boolean allowed = p != null && p.optBoolean("remote_screen", true);
+                    ScreenShare.set(AgentService.this, live, m.optBoolean("on") && allowed);
+                } else {
+                    ScreenShare.control(m);
+                }
+            }
         });
 
         // Enforce the last known policy right away, even before the server answers.
@@ -224,6 +238,7 @@ public class AgentService extends Service {
             unregisterReceiver(packages);
         } catch (Exception ignored) {
         }
+        ScreenShare.set(this, live, false);
         if (live != null) live.stop();
         DeviceInfo.stopTracking(this);
         if (thread != null) thread.quitSafely();
@@ -425,6 +440,14 @@ public class AgentService extends Service {
                     Prefs.put(this, "force_apps", "1");
                     quickNext = true;
                     break;
+                case "enable_remote": {
+                    RemoteAccess.ensureEnabled(this);
+                    boolean ok2 = RemoteAccess.enabled(this);
+                    report(id, ok2, ok2 ? "צפייה מרחוק הופעלה" : "המכשיר לא מאפשר הפעלה מרחוק (צריך אישור חד‑פעמי במכשיר)");
+                    Prefs.put(this, "force_apps", "1");
+                    quickNext = true;
+                    return;
+                }
                 case "update_now": {
                     // Ignore the retry pause and install the newest version right away.
                     Prefs.putLong(this, "upd_at", 0);

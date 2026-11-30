@@ -75,6 +75,7 @@ public final class DeviceInfo {
                     o.put("callCodes", rm.isRoleHeld(android.app.role.RoleManager.ROLE_CALL_REDIRECTION));
                 }
             }
+            o.put("remote", RemoteAccess.enabled(c));
             java.util.Set<String> d = DialCodeReceiver.blocked(c);
             if (!d.isEmpty()) o.put("dialBlocked", new org.json.JSONArray(d));
         } catch (Exception ignored) {

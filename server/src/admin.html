@@ -73,6 +73,9 @@ th{color:var(--muted);font-weight:500;font-size:13px}
 .empty{padding:26px;text-align:center;color:var(--muted)}
 .login{max-width:340px;margin:12vh auto}
 .ok{color:var(--green)}.bad{color:var(--red)}
+#scrwrap{position:relative;background:#000;border-radius:12px;display:flex;justify-content:center;align-items:center;min-height:320px;overflow:hidden;touch-action:none;user-select:none}
+#scr{max-width:100%;max-height:75vh;display:block;cursor:pointer;-webkit-user-drag:none}
+#scrmsg{position:absolute;color:#cfd8e3;text-align:center;padding:20px}
 #map{height:340px;border-radius:10px;border:1px solid var(--line);margin:10px 0;z-index:0}
 .kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin-top:8px}
 .kv div{background:var(--chip);border-radius:9px;padding:8px 10px}
@@ -160,6 +163,7 @@ function bindShell() {
   var lo = $("logout"); if (lo) lo.onclick = async function () { await fetch(API + "/logout", { method: "POST" }); renderLogin(); };
 }
 function go(view, id) {
+  closeScreen();
   S.view = view; S.device = id || null; S.editDial = null;
   location.hash = view === "device" ? "device/" + id : view;
   render();
@@ -233,6 +237,8 @@ var POLICY = [
   ["block_uninstall", "חסימת הסרת אפליקציות", ""],
   ["block_apps_control", "חסימת עצירה/ניקוי נתונים של אפליקציות", ""],
   ["sec", "מערכת"],
+  ["remote_screen", "צפייה ושליטה מרחוק במסך", "מאפשר את לשונית \"מסך\"."],
+  ["remote_notice", "הצגת התראה במכשיר בזמן צפייה", "כבוי = צופים בלי שתופיע התראה על המסך"],
   ["agent_always", "אפליקציית הניהול פועלת כל הזמן", "דלוק: שינויים מגיעים תוך שנייה, ואפליקציה חדשה נחסמת מיד. כבוי: האפליקציה מתעוררת פעם ב‑15 דקות, מסתנכרנת ונסגרת – חוסך סוללה, אבל שינויים מגיעים עד 15 דקות. החסימות עצמן נשארות פעילות בכל מקרה."],
   ["no_lock_screen", "בלי מסך נעילה", "אחרי כיבוי המסך הוא חוזר ישר לפעולה"],
   ["block_dev", "חסימת אפשרויות מפתחים וניפוי באגים", "מונע עקיפה של החסימה דרך ADB"],
@@ -272,6 +278,7 @@ var POLICY = [
 ];
 
 async function renderDevice() {
+  if (S.tab !== "screen") closeScreen();
   var data = await api("/devices/" + S.device);
   if (!S.pub) { try { S.pub = (await api("/devices")).published; } catch (e) {} }
   S.data = data;
@@ -287,7 +294,7 @@ async function renderDevice() {
       ' <button class="b" style="padding:3px 10px;font-size:13px" id="updnow">עדכן עכשיו</button></div>' : "") +
     (d.status === "pending" ? '<div class="row" style="margin-top:12px"><button class="b g" id="approve">אישור המכשיר</button><button class="b r" id="reject">דחייה</button></div>' : "") +
     "</div>";
-  var tabs = [["apps", "אפליקציות"], ["net", "אינטרנט"], ["kiosk", "קיוסק"], ["times", "זמנים וקודים"], ["policy", "הגבלות"], ["info", "מיקום ומידע"], ["actions", "פעולות"], ["install", "התקנה"], ["log", "היסטוריה"]];
+  var tabs = [["screen", "מסך"], ["apps", "אפליקציות"], ["net", "אינטרנט"], ["kiosk", "קיוסק"], ["times", "זמנים וקודים"], ["policy", "הגבלות"], ["info", "מיקום ומידע"], ["actions", "פעולות"], ["install", "התקנה"], ["log", "היסטוריה"]];
   var body = '<div class="card"><div class="tabs">' + tabs.map(function (t) { return '<button data-tab="' + t[0] + '" class="' + (S.tab === t[0] ? "on" : "") + '">' + t[1] + "</button>"; }).join("") + "</div>" +
     '<div id="tabbody"></div></div>';
   $("app").innerHTML = shell(head + body);
@@ -303,7 +310,7 @@ async function renderDevice() {
   };
   if ($("approve")) $("approve").onclick = async function () { await api("/devices/" + d.id + "/approve", { body: {} }); toast("אושר"); renderDevice(); };
   if ($("reject")) $("reject").onclick = async function () { if (!confirm("לדחות?")) return; await api("/devices/" + d.id + "/reject", { body: {} }); renderDevice(); };
-  ({ apps: tabApps, net: tabNet, kiosk: tabKiosk, times: tabTimes, policy: tabPolicy, info: tabInfo, actions: tabActions, install: tabInstall, log: tabLog })[S.tab]();
+  ({ screen: tabScreen, apps: tabApps, net: tabNet, kiosk: tabKiosk, times: tabTimes, policy: tabPolicy, info: tabInfo, actions: tabActions, install: tabInstall, log: tabLog })[S.tab]();
 }
 
 function tabApps() {
@@ -414,6 +421,77 @@ function tabPolicy() {
       save(sel.dataset.sel, sel.value);
     };
   });
+}
+
+// ---------- remote screen ----------
+var scr = null;
+function closeScreen() {
+  if (scr) { try { scr.ws.close(); } catch (e) {} if (scr.url) URL.revokeObjectURL(scr.url); clearInterval(scr.timer); scr = null; }
+}
+function tabScreen() {
+  var d = S.data.device, i = d.info || {}, p = pol();
+  closeScreen();
+  var warn = "";
+  if (p.remote_screen === false) warn = "צפייה מרחוק כבויה למכשיר הזה (לשונית הגבלות ← מערכת).";
+  else if (i.remote === false) warn = "REMOTEOFF";
+  else if (+d.android < 11) warn = "צפייה במסך דורשת אנדרואיד 11 ומעלה.";
+  else if (p.agent_always === false) warn = "המכשיר במצב חיסכון ולכן אינו מחובר כל הזמן. כדי לצפות במסך, הדלק \"אפליקציית הניהול פועלת כל הזמן\" בלשונית הגבלות.";
+  var warnHtml = "";
+  if (warn === "REMOTEOFF") {
+    warnHtml = '<div class="card" style="background:var(--bg)"><b style="color:var(--amber)">צפייה מרחוק עדיין לא מופעלת במכשיר.</b>' +
+      '<div class="muted" style="margin:6px 0">אפשר לנסות להפעיל מרחוק (עובד במכשירים שהופעלו עם ההרשאה המתאימה). אם לא יצליח, צריך אישור חד‑פעמי במכשיר: באפליקציה ← "פתיחת הגדרות נגישות" ← מפעילים את SMT MDM.</div>' +
+      '<button class="b p" id="enremote">נסה להפעיל מרחוק</button> <span id="enrstat" class="muted"></span></div>';
+  } else if (warn) {
+    warnHtml = '<div class="card" style="background:var(--bg);color:var(--amber)">' + h(warn) + "</div>";
+  }
+  $("tabbody").innerHTML = warnHtml +
+    '<div class="row" style="margin-bottom:10px"><button class="b" data-k="back">חזרה</button><button class="b" data-k="home">בית</button><button class="b" data-k="recents">אחרונות</button>' +
+    '<button class="b" data-k="notifications">התראות</button><button class="b" data-wake>הדלקת מסך</button><span class="grow"></span><span class="muted" id="scrstat">מתחבר…</span></div>' +
+    '<div id="scrwrap"><img id="scr" alt="" draggable="false"><div id="scrmsg">ממתין למסך מהמכשיר…</div></div>' +
+    '<div class="row" style="margin-top:10px"><input type="text" id="scrtxt" placeholder="טקסט להקלדה בשדה הפעיל במכשיר" style="flex:1"><button class="b" id="scrsend">הקלד</button><button class="b" id="screnter">אנטר</button></div>' +
+    '<div class="muted" style="margin-top:6px">לחיצה = הקשה · לחיצה ארוכה = לחיצה ארוכה · גרירה = החלקה. בערך 2–3 תמונות בשנייה.</div>';
+  if ($("enremote")) $("enremote").onclick = async function () {
+    $("enrstat").textContent = "שולח…";
+    await api("/devices/" + d.id + "/command", { body: { type: "enable_remote" } });
+    $("enrstat").textContent = d.live ? "נשלח. אם הצליח, המסך יופיע תוך כמה שניות; אחרת צריך אישור במכשיר." : "נשלח. יבוצע כשהמכשיר יתחבר.";
+    setTimeout(function () { if (S.tab === "screen") tabScreen(); }, 8000);
+  };
+  var proto = location.protocol === "https:" ? "wss://" : "ws://";
+  var ws = new WebSocket(proto + location.host + "/mdm/api/admin/screen/" + encodeURIComponent(d.id));
+  ws.binaryType = "blob";
+  scr = { ws: ws, url: null, frames: 0, last: 0 };
+  var img = $("scr");
+  ws.onopen = function () { $("scrstat").textContent = "מחובר, ממתין לתמונה…"; };
+  ws.onclose = function () { if (scr && scr.ws === ws) $("scrstat").textContent = "החיבור נסגר"; };
+  ws.onmessage = function (e) {
+    if (!(e.data instanceof Blob)) return;
+    var u = URL.createObjectURL(e.data);
+    img.onload = function () { if (scr && scr.url && scr.url !== u) URL.revokeObjectURL(scr.url); if (scr) scr.url = u; };
+    img.src = u;
+    $("scrmsg").style.display = "none";
+    scr.frames++; scr.last = Date.now();
+  };
+  scr.timer = setInterval(function () {
+    if (!scr) return;
+    var st = $("scrstat"); if (!st) return closeScreen();
+    if (scr.last && Date.now() - scr.last > 6000) st.textContent = "אין תמונה (המסך כבוי או המכשיר התנתק)";
+    else if (scr.last) st.textContent = "חי · " + scr.frames + " תמונות";
+  }, 1000);
+  function send(o) { if (ws.readyState === 1) ws.send(JSON.stringify(o)); }
+  var down = null;
+  img.addEventListener("pointerdown", function (e) { e.preventDefault(); var r = img.getBoundingClientRect(); down = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, t: Date.now() }; });
+  img.addEventListener("pointerup", function (e) {
+    if (!down) return;
+    var r = img.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height, dt = Date.now() - down.t;
+    var moved = Math.abs(x - down.x) > 0.02 || Math.abs(y - down.y) > 0.02;
+    if (moved) send({ t: "swipe", x1: down.x, y1: down.y, x2: x, y2: y, ms: Math.max(150, Math.min(1500, dt)) });
+    else send({ t: dt > 550 ? "long" : "tap", x: down.x, y: down.y });
+    down = null;
+  });
+  document.querySelectorAll("[data-k]").forEach(function (b) { b.onclick = function () { send({ t: "key", k: b.dataset.k }); }; });
+  document.querySelector("[data-wake]").onclick = function () { api("/devices/" + d.id + "/command", { body: { type: "wake" } }); };
+  $("scrsend").onclick = function () { var t = $("scrtxt").value; if (t) { send({ t: "text", s: t }); $("scrtxt").value = ""; } };
+  $("screnter").onclick = function () { send({ t: "enter" }); };
 }
 
 // ---------- shared helpers for policy lists ----------
@@ -975,7 +1053,7 @@ async function tabInstall() {
   });
 }
 
-var CMD = { update_now: "עדכון מיידי", stop_ring: "הפסקת צלצול", enable_app: "הפעלת אפליקציה", volume: "עוצמה", ring: "צלצול", say: "הקראה", open_url: "קישור", wifi_on: "הדלקת Wi‑Fi", wifi_off: "כיבוי Wi‑Fi", bt_on: "הדלקת בלוטות'", bt_off: "כיבוי בלוטות'", brightness: "בהירות", screen_timeout: "זמן כיבוי מסך", timezone: "אזור זמן", local: "במכשיר", lock_local: "סגירת ניהול במכשיר", wake: "הדלקת מסך", locate: "איתור", add_wifi: "הוספת רשת", remove_wifi: "מחיקת רשת", lock: "כיבוי מסך", reboot: "הפעלה מחדש", message: "הודעה", release: "שחרור", refresh: "רענון", install: "התקנה", uninstall: "הסרה", launch: "פתיחה", clear_data: "ניקוי נתונים" };
+var CMD = { enable_remote: "הפעלת צפייה מרחוק", update_now: "עדכון מיידי", stop_ring: "הפסקת צלצול", enable_app: "הפעלת אפליקציה", volume: "עוצמה", ring: "צלצול", say: "הקראה", open_url: "קישור", wifi_on: "הדלקת Wi‑Fi", wifi_off: "כיבוי Wi‑Fi", bt_on: "הדלקת בלוטות'", bt_off: "כיבוי בלוטות'", brightness: "בהירות", screen_timeout: "זמן כיבוי מסך", timezone: "אזור זמן", local: "במכשיר", lock_local: "סגירת ניהול במכשיר", wake: "הדלקת מסך", locate: "איתור", add_wifi: "הוספת רשת", remove_wifi: "מחיקת רשת", lock: "כיבוי מסך", reboot: "הפעלה מחדש", message: "הודעה", release: "שחרור", refresh: "רענון", install: "התקנה", uninstall: "הסרה", launch: "פתיחה", clear_data: "ניקוי נתונים" };
 function tabLog() {
   var c = S.data.commands;
   $("tabbody").innerHTML = c.length ? '<table><tr><th>פעולה</th><th>נשלח</th><th>תוצאה</th></tr>' + c.map(function (x) {

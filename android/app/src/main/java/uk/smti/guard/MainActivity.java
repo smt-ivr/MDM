@@ -195,6 +195,27 @@ public class MainActivity extends Activity {
         }
         root.addView(info);
 
+        // Remote view needs the accessibility service, turned on once.
+        JSONObject pol = Prefs.policy(this);
+        if ("active".equals(status) && (pol == null || pol.optBoolean("remote_screen", true)) && !RemoteAccess.enabled(this)) {
+            LinearLayout ra = cardBox();
+            ra.addView(text("כדי שמנהל המכשיר יוכל לראות ולשלוט במסך מרחוק, צריך להפעיל פעם אחת את SMT MDM בהגדרות הנגישות.", 14, false));
+            if (Build.VERSION.SDK_INT >= 33) {
+                TextView hint = text("אם המתג אפור: הגדרות ← אפליקציות ← SMT MDM ← תפריט ⋮ ← \"אישור הגדרות מוגבלות\", ואז שוב.", 13, false);
+                hint.setTextColor(0xFF5D6876);
+                ra.addView(hint);
+            }
+            Button go = button("פתיחת הגדרות נגישות", false);
+            go.setOnClickListener(v -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                } catch (Exception ignored) {
+                }
+            });
+            ra.addView(go);
+            root.addView(ra);
+        }
+
         // Dial codes as plain numbers need the call-redirection permission, given once.
         if (needsCallRole()) {
             LinearLayout cr = cardBox();
