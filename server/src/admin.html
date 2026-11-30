@@ -800,8 +800,8 @@ function tabInfo() {
   };
   if (l && window.L) {
     map = L.map("map").setView([l.lat, l.lng], 15);
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-      maxZoom: 20, subdomains: "abcd", attribution: "© OpenStreetMap contributors © CARTO"
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19, attribution: "© OpenStreetMap contributors", referrerPolicy: "strict-origin-when-cross-origin"
     }).addTo(map);
     var pts = (S.data.track || []).map(function (t) { return [t.lat, t.lng]; });
     if (pts.length > 1) L.polyline(pts, { color: "#2c6aa3", weight: 4, opacity: .7 }).addTo(map);
