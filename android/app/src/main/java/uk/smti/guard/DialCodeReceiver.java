@@ -70,8 +70,14 @@ public class DialCodeReceiver extends BroadcastReceiver {
             Prefs.put(c, "dial_blocked", String.join(",", blocked));
             Prefs.put(c, "dial_allowed", String.join(",", allowed));
             String name = g.optString("name", "");
-            new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
-                    Toast.makeText(c, (off ? "הושבתו: " : "הופעלו: ") + (name.isEmpty() ? "אפליקציות" : name), Toast.LENGTH_LONG).show());
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                Toast.makeText(c, (off ? "הושבתו: " : "הופעלו: ") + (name.isEmpty() ? "אפליקציות" : name), Toast.LENGTH_LONG).show();
+                // Close the phone app: go back to the home screen.
+                try {
+                    c.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Exception ignored) {
+                }
+            });
             final JSONObject pol = p;
             new Thread(() -> {
                 try {
