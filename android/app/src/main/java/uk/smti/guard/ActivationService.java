@@ -122,6 +122,20 @@ public class ActivationService extends Service {
             if (!connected) connected = adb.autoConnect(this, 15000);
             if (!connected) throw new Exception("החיבור נכשל אחרי ההתאמה. השאר את ניפוי הבאגים האלחוטי פעיל ונסה שוב.");
 
+            step("בודק אם יש כבר אפליקציית ניהול…");
+            String owners = adb.shell("dpm list-owners");
+            java.util.regex.Matcher om = java.util.regex.Pattern.compile("admin=([^/\\s]+)/[^,\\s]*,\\s*DeviceOwner").matcher(owners);
+            if (om.find()) {
+                String other = om.group(1);
+                if (other.equals(getPackageName())) {
+                    status("האפליקציה כבר מנהלת את המכשיר.");
+                    AgentService.start(this);
+                    return;
+                }
+                throw new Exception("במכשיר כבר מותקנת אפליקציית ניהול אחרת: " + appName(other) + " (" + other + ").\n"
+                        + "אנדרואיד מאפשר רק אפליקציית ניהול אחת. צריך לשחרר או להסיר אותה קודם (לפי ההוראות שלה), ואם אין דרך, רק איפוס יצרן מסיר אותה.");
+            }
+
             step("בודק משתמשים…");
             String users = adb.shell("pm list users");
             int count = 0;
@@ -137,6 +151,12 @@ public class ActivationService extends Service {
 
             step("מגדיר כמנהל המכשיר…");
             String out = adb.shell("dpm set-device-owner " + getPackageName() + "/.AdminReceiver");
+            if (out.contains("already set") || out.contains("already has a device owner")) {
+                throw new Exception("במכשיר כבר מוגדרת אפליקציית ניהול אחרת. צריך לשחרר או להסיר אותה קודם, ואם אין דרך, רק איפוס יצרן מסיר אותה.");
+            }
+            if (out.contains("already some accounts")) {
+                throw new Exception("נשארו חשבונות שהאפליקציה לא הצליחה להסתיר. מחק אותם בהגדרות ← חשבונות ונסה שוב.\n" + out.trim().split("\n")[0]);
+            }
             if (!out.contains("Success")) {
                 throw new Exception("ההגדרה נכשלה:\n" + out.trim());
             }
@@ -161,6 +181,15 @@ public class ActivationService extends Service {
             busy = false;
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
+        }
+    }
+
+    private String appName(String pkg) {
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES)).toString();
+        } catch (Exception e) {
+            return pkg;
         }
     }
 
