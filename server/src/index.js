@@ -20,7 +20,7 @@ function html(body) {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
       "x-frame-options": "DENY",
-      "referrer-policy": "same-origin",
+      "referrer-policy": "strict-origin-when-cross-origin",
     },
   });
 }

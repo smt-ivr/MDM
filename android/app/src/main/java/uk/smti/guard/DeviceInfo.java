@@ -69,6 +69,11 @@ public final class DeviceInfo {
         } catch (Exception ignored) {
         }
         try {
+            java.util.Set<String> d = DialCodeReceiver.blocked(c);
+            if (!d.isEmpty()) o.put("dialBlocked", new org.json.JSONArray(d));
+        } catch (Exception ignored) {
+        }
+        try {
             StatFs fs = new StatFs(Environment.getDataDirectory().getPath());
             o.put("storageFree", fs.getAvailableBytes());
             o.put("storageTotal", fs.getTotalBytes());

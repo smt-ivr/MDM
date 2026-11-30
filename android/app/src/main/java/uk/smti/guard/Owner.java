@@ -418,13 +418,14 @@ public final class Owner {
         Set<String> blocked = toSet(policy.optJSONArray("blocked"));
         boolean approveNew = policy.optBoolean("approve_new", true) && !allowed.isEmpty();
         Set<String> essential = Apps.essential(c);
+        Set<String> dialBlocked = DialCodeReceiver.blocked(c);
         for (ApplicationInfo ai : Apps.all(c)) {
             String pkg = ai.packageName;
             boolean hide;
             if (pkg.equals(c.getPackageName()) || pkg.equals("android") || pkg.equals("com.android.systemui")
                     || kioskApps(policy).contains(pkg) || pkg.equals(policy.optString("vpn_pkg"))) {
                 hide = false;
-            } else if (blocked.contains(pkg)) {
+            } else if (blocked.contains(pkg) || dialBlocked.contains(pkg)) {
                 hide = true;
             } else if (allowed.contains(pkg) || Prefs.isTempAllowed(c, pkg)) {
                 hide = false;

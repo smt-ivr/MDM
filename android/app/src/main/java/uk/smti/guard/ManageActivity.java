@@ -63,6 +63,8 @@ public class ManageActivity extends Activity {
     private String query = "";
     private int filter = 0; // 0 = with icon, 1 = blocked, 2 = all
     private Adapter adapter;
+    private boolean loading = true;
+    private View loadingView;
 
     private final BroadcastReceiver close = new BroadcastReceiver() {
         @Override
@@ -183,17 +185,29 @@ public class ManageActivity extends Activity {
                 r.system = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
                 r.launcher = launcher.contains(ai.packageName) || !r.system;
                 r.state = Local.appState(p, r.pkg);
-                try {
-                    r.icon = ai.loadIcon(pm);
-                } catch (Exception ignored) {
-                }
                 list.add(r);
             }
             Collections.sort(list, (a, b) -> a.label.compareToIgnoreCase(b.label));
             main.post(() -> {
                 rows.clear();
                 rows.addAll(list);
+                loading = false;
+                showLoading(false);
                 refilter();
+            });
+            // Icons after the list is already on screen (the slow part).
+            int n = 0;
+            for (Row r : list) {
+                try {
+                    r.icon = pm.getApplicationIcon(r.pkg);
+                } catch (Exception ignored) {
+                }
+                if (++n % 15 == 0) main.post(() -> {
+                    if (adapter != null) adapter.notifyDataSetChanged();
+                });
+            }
+            main.post(() -> {
+                if (adapter != null) adapter.notifyDataSetChanged();
             });
         });
     }
@@ -247,14 +261,33 @@ public class ManageActivity extends Activity {
         }
         l.addView(chips);
 
+        FrameLayout listBox = new FrameLayout(this);
         ListView lv = new ListView(this);
         lv.setDivider(null);
         adapter = new Adapter();
         lv.setAdapter(adapter);
-        l.addView(lv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        listBox.addView(lv);
+        LinearLayout ld = new LinearLayout(this);
+        ld.setOrientation(LinearLayout.VERTICAL);
+        ld.setGravity(Gravity.CENTER);
+        android.widget.ProgressBar pb = new android.widget.ProgressBar(this);
+        ld.addView(pb);
+        TextView lt = new TextView(this);
+        lt.setText("טוען אפליקציות…");
+        lt.setTextSize(16);
+        lt.setPadding(0, px(12), 0, 0);
+        ld.addView(lt);
+        listBox.addView(ld, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        loadingView = ld;
+        showLoading(loading);
+        l.addView(listBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         body.removeAllViews();
         body.addView(l);
         refilter();
+    }
+
+    private void showLoading(boolean on) {
+        if (loadingView != null) loadingView.setVisibility(on ? View.VISIBLE : View.GONE);
     }
 
     private void refilter() {

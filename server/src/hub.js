@@ -68,6 +68,8 @@ export const DEFAULT_POLICY = {
   kiosk_power: true,
   // time rules: [{pkgs: ["*"] or [...], days: [0..6], from: "22:00", to: "07:00", mode: "block"|"only"}]
   schedules: [],
+  // dial codes: [{name, pkgs, off: "1234", on: "5678"}] typed as *#*#code#*#* in the phone app
+  dial_codes: [],
   agent_always: true, // the agent runs all the time (instant changes); off = wakes every 15 minutes, nothing stays running
   // managing from the device itself
   local_admin: false, // a management screen inside the app, behind a PIN
@@ -76,13 +78,19 @@ export const DEFAULT_POLICY = {
 };
 
 const POLICY_STRINGS = ["kiosk_pkg", "wifi_allowed", "vpn_pkg", "private_dns", "proxy", "local_pin", "net_mode", "dns_block", "dns_upstream"];
-const POLICY_LISTS = ["net_apps", "protect_apps", "no_uninstall_apps", "no_control_apps", "no_disable_apps", "kiosk_apps", "app_rules", "schedules"];
+const POLICY_LISTS = ["dial_codes", "net_apps", "protect_apps", "no_uninstall_apps", "no_control_apps", "no_disable_apps", "kiosk_apps", "app_rules", "schedules"];
 
 function cleanList(k, v) {
   if (!Array.isArray(v)) return [];
   if (k === "app_rules") {
     return v.slice(0, 200).filter((r) => r && r.pkg).map((r) => ({
       pkg: clip(r.pkg, 200), mode: r.mode === "only" ? "only" : "block", domains: clip(r.domains || "", 4000),
+    }));
+  }
+  if (k === "dial_codes") {
+    const code = (x) => (/^[0-9]{3,16}$/.test(String(x || "")) ? String(x) : "");
+    return v.slice(0, 50).filter((r) => r && Array.isArray(r.pkgs) && code(r.off) && code(r.on) && r.off !== r.on).map((r) => ({
+      name: clip(r.name || "", 60), pkgs: r.pkgs.slice(0, 500).map((p) => clip(p, 200)), off: code(r.off), on: code(r.on),
     }));
   }
   if (k === "schedules") {
@@ -416,6 +424,12 @@ export class Hub extends DurableObject {
     }
 
     // Changes made on the device's own management screen (only when the admin allowed it).
+    if (Array.isArray(body.localChanges)) {
+      // Dial codes work on every device; only logged here.
+      for (const ch of body.localChanges.slice(0, 50)) {
+        if (ch && ch.type === "dial") this.logLocal(d.id, "קוד חיוג: " + (ch.action === "off" ? "השבית" : "הפעיל") + " " + clip(ch.name || "", 60), now);
+      }
+    }
     if (Array.isArray(body.localChanges) && body.localChanges.length) {
       const pol = { ...DEFAULT_POLICY, ...JSON.parse(d.policy) };
       if (d.status === "active" && pol.local_admin) {
@@ -475,6 +489,15 @@ export class Hub extends DurableObject {
         localPinHash: policy.local_pin ? await sha256(d.id + ":pin:" + policy.local_pin) : null,
       };
       delete res.policy.local_pin;
+      // Dial codes go to the device only as hashes.
+      res.policy.dialCodes = [];
+      for (const g of policy.dial_codes || []) {
+        res.policy.dialCodes.push({
+          name: g.name, pkgs: g.pkgs,
+          off: await sha256(d.id + ":dial:" + g.off), on: await sha256(d.id + ":dial:" + g.on),
+        });
+      }
+      delete res.policy.dial_codes;
       const cmds = this.all(
         "SELECT id, type, args FROM commands WHERE device_id=? AND done_at IS NULL AND (sent_at IS NULL OR sent_at < ?) ORDER BY id LIMIT 10",
         d.id, now - 5 * 60 * 1000

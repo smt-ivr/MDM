@@ -282,7 +282,7 @@ async function renderDevice() {
     (d.last_error ? '<div class="bad" style="margin-top:6px;font-size:13px">שגיאה מהמכשיר: ' + h(d.last_error) + "</div>" : "") +
     (d.status === "pending" ? '<div class="row" style="margin-top:12px"><button class="b g" id="approve">אישור המכשיר</button><button class="b r" id="reject">דחייה</button></div>' : "") +
     "</div>";
-  var tabs = [["apps", "אפליקציות"], ["net", "אינטרנט"], ["kiosk", "קיוסק"], ["times", "זמנים"], ["policy", "הגבלות"], ["info", "מיקום ומידע"], ["actions", "פעולות"], ["install", "התקנה"], ["log", "היסטוריה"]];
+  var tabs = [["apps", "אפליקציות"], ["net", "אינטרנט"], ["kiosk", "קיוסק"], ["times", "זמנים וקודים"], ["policy", "הגבלות"], ["info", "מיקום ומידע"], ["actions", "פעולות"], ["install", "התקנה"], ["log", "היסטוריה"]];
   var body = '<div class="card"><div class="tabs">' + tabs.map(function (t) { return '<button data-tab="' + t[0] + '" class="' + (S.tab === t[0] ? "on" : "") + '">' + t[1] + "</button>"; }).join("") + "</div>" +
     '<div id="tabbody"></div></div>';
   $("app").innerHTML = shell(head + body);
@@ -500,6 +500,7 @@ function appChips(a) {
   if (protOf(a.pkg, "no_disable_apps")) t.push("לא ניתן להשבית");
   if (!hasNet(a.pkg)) t.push("בלי אינטרנט");
   if ((pol().kiosk_apps || []).indexOf(a.pkg) >= 0) t.push("בקיוסק");
+  if (((S.data.device.info || {}).dialBlocked || []).indexOf(a.pkg) >= 0) t.push("מושבתת בקוד חיוג");
   return '<div class="chips hide-sm" style="max-width:260px;justify-content:flex-end">' + t.map(function (x) { return '<span class="chip">' + x + "</span>"; }).join("") + "</div>" +
     '<button class="b" style="padding:5px 10px;font-size:13px" data-detail="' + h(a.pkg) + '">פרטים</button>';
 }
@@ -705,8 +706,10 @@ function tabTimes() {
     '<input type="time" id="tfrom" value="22:00" style="width:auto"><span>עד</span><input type="time" id="tto" value="07:00" style="width:auto"></div>' +
     '<div class="row" style="margin-top:8px">' + DAYS.map(function (d, i) { return '<label class="chip" style="cursor:pointer;font-size:14px;padding:4px 10px"><input type="checkbox" class="tday" value="' + i + '" checked> ' + d + "</label>"; }).join("") + "</div>" +
     '<div class="muted" style="margin-top:8px">על אילו אפליקציות:</div>' + appPicker("tpick", [], true) +
-    '<button class="b p" id="tadd" style="margin-top:8px">הוספת החוק</button></div>';
+    '<button class="b p" id="tadd" style="margin-top:8px">הוספת החוק</button></div>' +
+    dialSection();
   bindPicker("tpick");
+  bindDial();
   document.querySelectorAll("[data-deltime]").forEach(function (b) {
     b.onclick = async function () { var r = pol().schedules.slice(); r.splice(+b.dataset.deltime, 1); await savePolicy({ schedules: r }); tabTimes(); };
   });
@@ -716,6 +719,35 @@ function tabTimes() {
     if (!days.length) return toast("לא נבחרו ימים");
     var r = { name: $("tname").value.trim(), mode: $("tmode").value, from: $("tfrom").value, to: $("tto").value, days: days, pkgs: pk.indexOf("*") >= 0 ? ["*"] : pk };
     await savePolicy({ schedules: (pol().schedules || []).concat([r]) }); tabTimes();
+  };
+}
+
+// ---------- dial codes ----------
+function dialSection() {
+  var groups = pol().dial_codes || [], blockedNow = (S.data.device.info || {}).dialBlocked || [];
+  return '<h3 style="margin-top:22px">קודי חיוג</h3><div class="muted">בוחרים אפליקציות ושני קודים. מקלידים בחייגן של המכשיר <b dir="ltr">*#*#קוד#*#*</b>: קוד ההשבתה מסתיר את האפליקציות, וקוד ההפעלה מחזיר אותן. עובד גם בלי אינטרנט. החייגן מזהה רק קודים במבנה הזה, ולכן לא מחייג אותם.</div>' +
+    (groups.length ? "<table style=\"margin-top:8px\">" + groups.map(function (g, i) {
+      var off = g.pkgs.some(function (p) { return blockedNow.indexOf(p) >= 0; });
+      return "<tr><td><b>" + h(g.name || "קבוצה") + "</b>" + (off ? ' <span class="tag rejected">מושבתת עכשיו</span>' : "") + '<div class="muted">' + g.pkgs.map(labelOf).map(h).join(", ") + "</div></td>" +
+        '<td>השבתה: <span class="code" dir="ltr">*#*#' + h(g.off) + '#*#*</span><br>הפעלה: <span class="code" dir="ltr">*#*#' + h(g.on) + '#*#*</span></td><td><button class="b r" data-deldial="' + i + '">מחיקה</button></td></tr>';
+    }).join("") + "</table>" : '<div class="empty">אין קודי חיוג</div>') +
+    '<div class="card" style="margin-top:12px;background:var(--bg)"><h3>קבוצה חדשה</h3><input type="text" id="dname" placeholder="שם, למשל: משחקים">' +
+    '<div class="row" style="margin-top:8px"><label>קוד השבתה <input type="text" id="doff" inputmode="numeric" dir="ltr" placeholder="1234" style="width:120px"></label>' +
+    '<label>קוד הפעלה <input type="text" id="don" inputmode="numeric" dir="ltr" placeholder="5678" style="width:120px"></label></div>' +
+    '<div class="muted" style="margin-top:8px">אילו אפליקציות:</div>' + appPicker("dpick", []) + '<button class="b p" id="dadd" style="margin-top:8px">הוספת קבוצה</button></div>';
+}
+function bindDial() {
+  bindPicker("dpick");
+  document.querySelectorAll("[data-deldial]").forEach(function (b) {
+    b.onclick = async function () { var g = pol().dial_codes.slice(); g.splice(+b.dataset.deldial, 1); await savePolicy({ dial_codes: g }); tabTimes(); };
+  });
+  $("dadd").onclick = async function () {
+    var off = $("doff").value.trim(), on = $("don").value.trim(), pk = picked("dpick");
+    if (!/^[0-9]{3,16}$/.test(off) || !/^[0-9]{3,16}$/.test(on)) return toast("קודים: 3 עד 16 ספרות");
+    if (off === on) return toast("שני הקודים צריכים להיות שונים");
+    if (!pk.length) return toast("לא נבחרו אפליקציות");
+    var g = (pol().dial_codes || []).concat([{ name: $("dname").value.trim(), off: off, on: on, pkgs: pk }]);
+    await savePolicy({ dial_codes: g }); tabTimes();
   };
 }
 
@@ -768,7 +800,9 @@ function tabInfo() {
   };
   if (l && window.L) {
     map = L.map("map").setView([l.lat, l.lng], 15);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+      maxZoom: 20, subdomains: "abcd", attribution: "© OpenStreetMap contributors © CARTO"
+    }).addTo(map);
     var pts = (S.data.track || []).map(function (t) { return [t.lat, t.lng]; });
     if (pts.length > 1) L.polyline(pts, { color: "#2c6aa3", weight: 4, opacity: .7 }).addTo(map);
     L.marker([l.lat, l.lng]).addTo(map).bindPopup(h(d.name) + "<br>" + ago(l.at));
