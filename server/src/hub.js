@@ -46,10 +46,15 @@ export const DEFAULT_POLICY = {
   block_calls: false,
   // location
   track_location: true,
+  // managing from the device itself
+  local_admin: false, // a management screen inside the app, behind a PIN
+  local_pin: "",
   block_location_config: false, // turning location off
 };
 
-const POLICY_STRINGS = ["kiosk_pkg", "wifi_allowed", "vpn_pkg", "private_dns", "proxy"];
+const POLICY_STRINGS = ["kiosk_pkg", "wifi_allowed", "vpn_pkg", "private_dns", "proxy", "local_pin"];
+/** Keys the device itself may never change. */
+const ADMIN_ONLY = ["local_admin", "local_pin"];
 
 const ONLINE_MS = 3 * 60 * 1000;
 
@@ -342,6 +347,24 @@ export class Hub extends DurableObject {
       }
     }
 
+    // Changes made on the device's own management screen (only when the admin allowed it).
+    if (Array.isArray(body.localChanges) && body.localChanges.length) {
+      const pol = { ...DEFAULT_POLICY, ...JSON.parse(d.policy) };
+      if (d.status === "active" && pol.local_admin) {
+        for (const ch of body.localChanges.slice(0, 200)) {
+          if (ch && ch.type === "apps" && Array.isArray(ch.pkgs)) {
+            this.setApps(d.id, ch.pkgs.slice(0, 500), ch.state, true);
+            this.logLocal(d.id, (ch.state === "allowed" ? "התיר" : "חסם") + " " + (ch.label || ch.pkgs.join(", ")), now);
+          } else if (ch && ch.type === "policy" && ch.patch && typeof ch.patch === "object") {
+            const patch = {};
+            for (const k of Object.keys(ch.patch)) if (!ADMIN_ONLY.includes(k)) patch[k] = ch.patch[k];
+            this.setPolicy(d.id, patch, true);
+            this.logLocal(d.id, "שינה הגבלה: " + Object.keys(patch).map((k) => k + "=" + patch[k]).join(", "), now);
+          }
+        }
+      }
+    }
+
     // Results of commands the device ran.
     for (const r of Array.isArray(body.results) ? body.results.slice(0, 50) : []) {
       this.sql.exec(
@@ -381,7 +404,9 @@ export class Hub extends DurableObject {
         allowed: apps.filter((a) => a.state === "allowed").map((a) => a.pkg),
         blocked: apps.filter((a) => a.state === "blocked").map((a) => a.pkg),
         releaseHash: await sha256(d.id + ":" + fresh.release_code),
+        localPinHash: policy.local_pin ? await sha256(d.id + ":pin:" + policy.local_pin) : null,
       };
+      delete res.policy.local_pin;
       const cmds = this.all(
         "SELECT id, type, args FROM commands WHERE device_id=? AND done_at IS NULL AND (sent_at IS NULL OR sent_at < ?) ORDER BY id LIMIT 10",
         d.id, now - 5 * 60 * 1000
@@ -435,13 +460,19 @@ export class Hub extends DurableObject {
     const now = Date.now();
     const rows = this.all(`
       SELECT d.id, d.name, d.model, d.manufacturer, d.android, d.version_code, d.version_name, d.status, d.is_owner,
-             d.created_at, d.approved_at, d.last_seen, d.last_error,
+             d.created_at, d.approved_at, d.last_seen, d.last_error, d.info, d.loc, d.policy,
              (SELECT COUNT(*) FROM apps a WHERE a.device_id=d.id AND a.state='pending' AND a.installed=1) AS pending_apps,
              (SELECT COUNT(*) FROM apps a WHERE a.device_id=d.id AND a.state='blocked' AND a.installed=1) AS blocked_apps
       FROM devices d ORDER BY (d.status='pending') DESC, d.name`);
     const rel = this.publishedRelease();
     return {
-      devices: rows.map((r) => ({ ...r, online: this.connected(r.id) || (!!r.last_seen && now - r.last_seen < ONLINE_MS), live: this.connected(r.id) })),
+      devices: rows.map((r) => ({
+        ...r,
+        info: r.info ? JSON.parse(r.info) : null,
+        loc: r.loc ? JSON.parse(r.loc) : null,
+        policy: undefined,
+        local_admin: !!JSON.parse(r.policy || "{}").local_admin,
+        online: this.connected(r.id) || (!!r.last_seen && now - r.last_seen < ONLINE_MS), live: this.connected(r.id) })),
       published: rel ? { versionCode: rel.version_code, versionName: rel.version_name } : null,
     };
   }
@@ -484,7 +515,14 @@ export class Hub extends DurableObject {
     return { ok: true };
   }
 
-  setPolicy(id, patch) {
+  logLocal(id, text, now) {
+    this.sql.exec(
+      "INSERT INTO commands(device_id,type,args,created_at,sent_at,done_at,ok,result) VALUES(?,?,?,?,?,?,1,?)",
+      id, "local", JSON.stringify({ text: clip(text, 300) }), now, now, now, "בוצע במכשיר"
+    );
+  }
+
+  setPolicy(id, patch, fromDevice) {
     const d = this.one("SELECT policy FROM devices WHERE id=?", id);
     if (!d) return { error: "not found" };
     const p = { ...DEFAULT_POLICY, ...JSON.parse(d.policy) };
@@ -493,21 +531,41 @@ export class Hub extends DurableObject {
       p[k] = POLICY_STRINGS.includes(k) ? (clip(patch[k], 500) || "").trim() : !!patch[k];
     }
     this.sql.exec("UPDATE devices SET policy=? WHERE id=?", JSON.stringify(p), id);
-    this.poke(id);
+    if (!fromDevice) this.poke(id);
     return { ok: true, policy: p };
   }
 
-  setApps(id, pkgs, state) {
+  setApps(id, pkgs, state, fromDevice) {
     if (!["allowed", "blocked"].includes(state)) return { error: "bad state" };
     for (const pkg of pkgs.slice(0, 2000)) {
       this.sql.exec("UPDATE apps SET state=? WHERE device_id=? AND pkg=?", state, id, String(pkg));
     }
-    this.poke(id);
+    if (!fromDevice) this.poke(id);
     return { ok: true };
   }
 
+  /** Copies the restrictions (and, if asked, which apps are blocked) from one device to others. */
+  copySettings(fromId, targets, withApps) {
+    const src = this.one("SELECT policy FROM devices WHERE id=?", fromId);
+    if (!src) return { error: "not found" };
+    const blocked = this.all("SELECT pkg FROM apps WHERE device_id=? AND state='blocked'", fromId).map((r) => r.pkg);
+    const allowed = this.all("SELECT pkg FROM apps WHERE device_id=? AND state='allowed'", fromId).map((r) => r.pkg);
+    let n = 0;
+    for (const t of (targets || []).slice(0, 100)) {
+      if (t === fromId || !this.one("SELECT id FROM devices WHERE id=?", t)) continue;
+      this.sql.exec("UPDATE devices SET policy=? WHERE id=?", src.policy, t);
+      if (withApps) {
+        for (const pkg of blocked) this.sql.exec("UPDATE apps SET state='blocked' WHERE device_id=? AND pkg=?", t, pkg);
+        for (const pkg of allowed) this.sql.exec("UPDATE apps SET state='allowed' WHERE device_id=? AND pkg=? AND state!='allowed'", t, pkg);
+      }
+      this.poke(t);
+      n++;
+    }
+    return { ok: true, count: n };
+  }
+
   addCommand(id, type, args) {
-    if (!["lock", "wake", "reboot", "message", "release", "refresh", "install", "uninstall", "launch", "clear_data", "locate", "add_wifi", "remove_wifi"].includes(type)) return { error: "bad command" };
+    if (!["lock", "wake", "reboot", "message", "release", "refresh", "install", "uninstall", "launch", "clear_data", "locate", "add_wifi", "remove_wifi", "lock_local"].includes(type)) return { error: "bad command" };
     if (type === "install") {
       const f = this.one("SELECT * FROM library WHERE id=?", String(args && args.file));
       if (!f) return { error: "הקובץ לא נמצא" };

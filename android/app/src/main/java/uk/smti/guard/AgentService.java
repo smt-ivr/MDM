@@ -257,6 +257,8 @@ public class AgentService extends Service {
         if (applyErr != null) b.put("error", applyErr);
         JSONArray results = Prefs.takeResults(this);
         b.put("results", results);
+        JSONArray local = Prefs.takeLocal(this);
+        if (local.length() > 0) b.put("localChanges", local);
         b.put("info", DeviceInfo.info(this));
         Location loc = lastLoc;
         if (loc != null && loc != sentLoc) b.put("location", DeviceInfo.toJson(loc));
@@ -266,6 +268,7 @@ public class AgentService extends Service {
             r = Net.post(this, "/api/device/sync", b);
         } catch (Exception e) {
             Prefs.restoreResults(this, results);
+            Prefs.restoreLocal(this, local);
             throw e;
         }
         if (loc != null) sentLoc = loc;
@@ -293,6 +296,11 @@ public class AgentService extends Service {
         if (upd != null) selfUpdate(upd);
 
         JSONObject policy = r.optJSONObject("policy");
+        if (policy != null && Prefs.hasLocal(this)) {
+            // Something was changed on the device while this request was out: send it first.
+            policy = null;
+            quickNext = true;
+        }
         if (policy != null) {
             Prefs.put(this, "policy", policy.toString());
             Prefs.clearTemp(this);
@@ -330,6 +338,9 @@ public class AgentService extends Service {
                 case "lock":
                     dpm.lockNow();
                     out = "המסך כובה. להדלקה: \"הדלקת מסך\"";
+                    break;
+                case "lock_local":
+                    sendBroadcast(new Intent(ManageActivity.ACTION_CLOSE).setPackage(getPackageName()));
                     break;
                 case "wake":
                     WakeActivity.wake(this);

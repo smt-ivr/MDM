@@ -84,6 +84,39 @@ public final class Prefs {
         }
     }
 
+    /** Changes made on the device's management screen, waiting to reach the server. */
+    public static synchronized void addLocal(Context c, JSONObject ch) {
+        try {
+            JSONArray a = new JSONArray(p(c).getString("local_changes", "[]"));
+            a.put(ch);
+            p(c).edit().putString("local_changes", a.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static synchronized JSONArray takeLocal(Context c) {
+        try {
+            JSONArray a = new JSONArray(p(c).getString("local_changes", "[]"));
+            p(c).edit().putString("local_changes", "[]").apply();
+            return a;
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    public static synchronized boolean hasLocal(Context c) {
+        return !"[]".equals(p(c).getString("local_changes", "[]"));
+    }
+
+    public static synchronized void restoreLocal(Context c, JSONArray failed) {
+        try {
+            JSONArray a = new JSONArray(p(c).getString("local_changes", "[]"));
+            for (int i = 0; i < a.length(); i++) failed.put(a.get(i));
+            p(c).edit().putString("local_changes", failed.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
     /** Packages installed on purpose that stay visible until the next policy arrives. */
     public static synchronized void allowTemp(Context c, String pkg) {
         String s = p(c).getString("temp_allowed", "");

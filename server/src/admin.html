@@ -82,6 +82,13 @@ th{color:var(--muted);font-weight:500;font-size:13px}
 .field .row input,.field .row select{flex:1;min-width:140px}
 select{padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--text);font:inherit}
 .live{color:var(--green);font-size:13px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:30;padding:16px;overflow:auto}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.chip{font-size:12px;background:var(--chip);color:var(--muted);border-radius:99px;padding:1px 9px}
+.stats{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.stat{flex:1;min-width:120px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.stat b{display:block;font-size:24px}
+.stat span{color:var(--muted);font-size:13px}
 @media (max-width:600px){main{padding:12px}.hide-sm{display:none}header{flex-wrap:wrap;padding:10px 12px;gap:6px}header h1{font-size:17px}nav{order:3;width:100%;overflow-x:auto}nav button{padding:7px 10px;white-space:nowrap}#logout{display:inline-flex;padding:5px 10px;font-size:13px}}
 </style>
 </head>
@@ -165,7 +172,9 @@ async function renderDevices() {
   var d = await api("/devices");
   var pend = d.devices.filter(function (x) { return x.status === "pending"; });
   var rest = d.devices.filter(function (x) { return x.status !== "pending"; });
-  var html = "";
+  var live = d.devices.filter(function (x) { return x.live; }).length;
+  var html = '<div class="stats"><div class="stat"><b>' + rest.length + '</b><span>מכשירים</span></div><div class="stat"><b style="color:var(--green)">' + live + '</b><span>מחוברים עכשיו</span></div>' +
+    '<div class="stat"><b>' + d.devices.reduce(function (n, x) { return n + (x.pending_apps || 0); }, 0) + '</b><span>אפליקציות ממתינות</span></div><div class="stat"><b>' + (d.published ? h(d.published.versionName) : "-") + "</b><span>גרסת אפליקציה</span></div></div>";
   if (pend.length) {
     html += '<div class="card"><h2>ממתינים לאישור (' + pend.length + ")</h2>" + pend.map(function (x) {
       return '<div class="dev" data-id="' + h(x.id) + '"><span class="dot ' + (x.online ? "on" : "") + '"></span><div class="grow"><div><b>' + h(x.name) + '</b></div><div class="muted">' +
@@ -182,8 +191,16 @@ async function renderDevices() {
       var extra = [];
       if (x.pending_apps) extra.push('<span class="tag pending">' + x.pending_apps + " אפליקציות ממתינות</span>");
       if (x.blocked_apps) extra.push('<span class="tag">' + x.blocked_apps + " חסומות</span>");
-      return '<div class="dev" data-id="' + h(x.id) + '"><span class="dot ' + (x.online ? "on" : "") + '"></span><div class="grow"><div><b>' + h(x.name) + '</b> <span class="tag ' + h(x.status) + '">' + h(STATUS[x.status] || x.status) + "</span> " + extra.join(" ") + '</div><div class="muted">' +
-        h(x.model || "") + " · גרסה " + h(x.version_name || "?") + " · נראה " + ago(x.last_seen) + (x.last_error ? ' · <span class="bad">שגיאה</span>' : "") + "</div></div><span class=\"muted\">‹</span></div>";
+      var i = x.info || {}, chips = [];
+      chips.push(x.live ? '<span class="chip" style="color:var(--green)">● מחובר</span>' : '<span class="chip">נראה ' + ago(x.last_seen) + "</span>");
+      if (i.battery != null) chips.push('<span class="chip">סוללה ' + i.battery + "%</span>");
+      if (i.net) chips.push('<span class="chip">' + ({ wifi: "Wi‑Fi", cellular: "סלולרי" }[i.net] || i.net) + (i.ssid ? " · " + h(i.ssid) : "") + "</span>");
+      if (x.loc) chips.push('<span class="chip">מיקום ' + ago(x.loc.at) + "</span>");
+      if (x.local_admin) chips.push('<span class="chip">ניהול במכשיר</span>');
+      chips.push('<span class="chip">גרסה ' + h(x.version_name || "?") + "</span>");
+      if (x.last_error) chips.push('<span class="chip bad">שגיאה</span>');
+      return '<div class="dev" data-id="' + h(x.id) + '"><span class="dot ' + (x.online ? "on" : "") + '"></span><div class="grow"><div><b>' + h(x.name) + '</b> <span class="tag ' + h(x.status) + '">' + h(STATUS[x.status] || x.status) + "</span> " + extra.join(" ") + '</div><div class="chips">' +
+        chips.join("") + "</div></div><span class=\"muted\">‹</span></div>";
     }).join("");
   }
   html += "</div>";
@@ -246,6 +263,9 @@ var POLICY = [
   ["block_brightness", "חסימת שינוי בהירות", ""],
   ["block_sms", "חסימת SMS", ""],
   ["block_calls", "חסימת שיחות יוצאות", ""],
+  ["sec", "ניהול מהמכשיר עצמו"],
+  ["local_admin", "אפשר ניהול מתוך המכשיר", "באפליקציה במכשיר יופיע כפתור \"ניהול המכשיר\". אחרי הקשת הקוד אפשר לחסום ולהתיר אפליקציות ולשנות הגבלות, והשינוי חל מיד"],
+  ["local_pin", "קוד PIN לניהול במכשיר", "ספרות בלבד, לפחות 4. בלי קוד אי אפשר להיכנס לניהול במכשיר", "text"],
   ["sec", "מיקום"],
   ["track_location", "מעקב מיקום", "המיקום נשלח לממשק בכל תזוזה, והמיקום מודלק אוטומטית"],
   ["block_location_config", "חסימת כיבוי מיקום", ""]
@@ -348,8 +368,11 @@ function tabPolicy() {
       html += '<div class="switch"><div><div>' + h(x[1]) + "</div>" + desc + '</div><label class="tg"><input type="checkbox" data-k="' + x[0] + '"' + (p[x[0]] ? " checked" : "") + (x[3] === "danger" ? ' data-danger="1"' : "") + "><span></span></label></div>";
     }
   });
+  html = '<div class="row" style="margin-bottom:6px"><span class="muted grow">כל שינוי נשלח למכשיר מיד.</span><button class="b" id="copyset">העתקת ההגדרות למכשירים אחרים</button></div>' + html;
   $("tabbody").innerHTML = html;
+  $("copyset").onclick = copyDialog;
   async function save(k, v) {
+    if (k === "local_pin" && v && !/^[0-9]{4,12}$/.test(v)) { toast("הקוד צריך להיות 4 עד 12 ספרות"); return; }
     var b = {}; b[k] = v;
     var r = await api("/devices/" + S.device + "/policy", { body: b });
     S.data.device.policy = r.policy;
@@ -370,6 +393,25 @@ function tabPolicy() {
       save(sel.dataset.sel, sel.value);
     };
   });
+}
+
+async function copyDialog() {
+  var all = (await api("/devices")).devices.filter(function (x) { return x.id !== S.device && x.status === "active"; });
+  if (!all.length) return toast("אין מכשירים אחרים");
+  var box = document.createElement("div");
+  box.className = "modal";
+  box.innerHTML = '<div class="card" style="max-width:420px;margin:12vh auto"><h2>העתקת ההגדרות</h2><div class="muted">ההגבלות של "' + h(S.data.device.name) + '" יועתקו למכשירים שתסמן.</div>' +
+    all.map(function (x) { return '<label class="switch" style="cursor:pointer"><span>' + h(x.name) + '</span><input type="checkbox" value="' + h(x.id) + '"></label>'; }).join("") +
+    '<label class="switch" style="cursor:pointer"><span>להעתיק גם אילו אפליקציות חסומות</span><input type="checkbox" id="cpapps" checked></label>' +
+    '<div class="row" style="margin-top:12px"><button class="b p" id="cpgo">העתקה</button><button class="b" id="cpno">ביטול</button></div></div>';
+  document.body.appendChild(box);
+  box.querySelector("#cpno").onclick = function () { box.remove(); };
+  box.querySelector("#cpgo").onclick = async function () {
+    var t = [].slice.call(box.querySelectorAll("input[value]:checked")).map(function (c) { return c.value; });
+    if (!t.length) return toast("לא סומנו מכשירים");
+    var r = await api("/devices/" + S.device + "/copy", { body: { targets: t, withApps: box.querySelector("#cpapps").checked } });
+    box.remove(); toast("הועתק ל־" + r.count + " מכשירים");
+  };
 }
 
 var map, mapLayer;
@@ -424,6 +466,7 @@ function tabActions() {
     '<button class="b" data-cmd="lock" title="מכבה את המסך">כיבוי מסך (נעילה)</button>' +
     '<button class="b" data-cmd="reboot">הפעלה מחדש</button>' +
     '<button class="b" data-cmd="refresh">רענון רשימת אפליקציות</button>' +
+    '<button class="b" data-cmd="lock_local">סגירת ניהול במכשיר</button>' +
     '<button class="b" id="msg">שליחת הודעה למסך</button>' +
     "</div>" +
     '<h3 style="margin-top:18px">רשתות Wi‑Fi</h3><div class="muted">מוסיף רשת שמורה למכשיר ומתחבר אליה.</div>' +
@@ -489,7 +532,7 @@ async function tabInstall() {
   });
 }
 
-var CMD = { wake: "הדלקת מסך", locate: "איתור", add_wifi: "הוספת רשת", remove_wifi: "מחיקת רשת", lock: "כיבוי מסך", reboot: "הפעלה מחדש", message: "הודעה", release: "שחרור", refresh: "רענון", install: "התקנה", uninstall: "הסרה", launch: "פתיחה", clear_data: "ניקוי נתונים" };
+var CMD = { local: "במכשיר", lock_local: "סגירת ניהול במכשיר", wake: "הדלקת מסך", locate: "איתור", add_wifi: "הוספת רשת", remove_wifi: "מחיקת רשת", lock: "כיבוי מסך", reboot: "הפעלה מחדש", message: "הודעה", release: "שחרור", refresh: "רענון", install: "התקנה", uninstall: "הסרה", launch: "פתיחה", clear_data: "ניקוי נתונים" };
 function tabLog() {
   var c = S.data.commands;
   $("tabbody").innerHTML = c.length ? '<table><tr><th>פעולה</th><th>נשלח</th><th>תוצאה</th></tr>' + c.map(function (x) {

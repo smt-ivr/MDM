@@ -258,6 +258,7 @@ export default {
           if (action === "policy") return json(await h.setPolicy(id, b || {}));
           if (action === "apps") return json(await h.setApps(id, Array.isArray(b.pkgs) ? b.pkgs : [], b.state));
           if (action === "command") return json(await h.addCommand(id, b.type, b.args || null));
+          if (action === "copy") return json(await h.copySettings(id, Array.isArray(b.targets) ? b.targets : [], !!b.withApps));
         }
       }
 

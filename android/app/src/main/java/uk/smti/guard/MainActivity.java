@@ -153,7 +153,7 @@ public class MainActivity extends Activity {
         String label;
         int color;
         if ("active".equals(status)) {
-            label = "פעיל ומנוהל";
+            label = "המכשיר מוגן ומנוהל";
             color = 0xFF1E7B34;
         } else if ("pending".equals(status)) {
             label = "ממתין לאישור בממשק הניהול";
@@ -162,31 +162,60 @@ public class MainActivity extends Activity {
             label = "מתחבר לשרת…";
             color = Color.GRAY;
         }
-        TextView st = text(label, 20, true);
+
+        // Status card with the shield
+        LinearLayout hero = cardBox();
+        hero.setGravity(Gravity.CENTER_HORIZONTAL);
+        android.widget.ImageView shield = new android.widget.ImageView(this);
+        shield.setImageResource(R.drawable.ic_shield);
+        hero.addView(shield, new LinearLayout.LayoutParams(px(84), px(84)));
+        TextView st = text(label, 21, true);
         st.setTextColor(color);
-        root.addView(card(st));
-
-        StringBuilder sb = new StringBuilder();
+        st.setGravity(Gravity.CENTER);
+        hero.addView(st);
         String name = Prefs.get(this, "name");
-        sb.append("שם: ").append(name == null ? Build.MODEL : name).append('\n');
-        sb.append("מזהה: ").append(Prefs.deviceId(this).substring(0, 8)).append('\n');
-        sb.append("גרסה: ").append(BuildConfigCompat.versionName(this)).append(" (").append(BuildConfigCompat.versionCode(this)).append(")\n");
-        long last = Prefs.getLong(this, "last_sync");
-        sb.append("סנכרון אחרון: ").append(last == 0 ? "עדיין לא" : DateFormat.getDateTimeInstance().format(new Date(last)));
-        String err = Prefs.get(this, "last_error");
-        if (err != null) sb.append("\nשגיאה אחרונה: ").append(err);
-        root.addView(card(text(sb.toString(), 15, false)));
+        TextView nm = text(name == null ? Build.MODEL : name, 16, false);
+        nm.setGravity(Gravity.CENTER);
+        nm.setTextColor(0xFF5D6876);
+        hero.addView(nm);
+        root.addView(hero);
 
-        Button sync = button("סנכרן עכשיו", true);
+        // Details
+        LinearLayout info = cardBox();
+        long last = Prefs.getLong(this, "last_sync");
+        info.addView(kv("סנכרון אחרון", last == 0 ? "עדיין לא" : DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(last))
+                + " · " + DateFormat.getDateInstance(DateFormat.SHORT).format(new Date(last))));
+        info.addView(kv("גרסה", BuildConfigCompat.versionName(this)));
+        info.addView(kv("מזהה מכשיר", Prefs.deviceId(this).substring(0, 8)));
+        String err = Prefs.get(this, "last_error");
+        if (err != null) {
+            TextView e = text("שגיאה אחרונה: " + err, 13, false);
+            e.setTextColor(0xFFB3261E);
+            info.addView(e);
+        }
+        root.addView(info);
+
+        if (Local.allowed(this)) {
+            Button manage = button("ניהול המכשיר", true);
+            manage.setOnClickListener(v -> askPin());
+            root.addView(manage);
+        }
+
+        Button sync = button("סנכרן עכשיו", !Local.allowed(this));
         sync.setOnClickListener(v -> {
             AgentService.syncSoon(this);
             Toast.makeText(this, "מסנכרן…", Toast.LENGTH_SHORT).show();
         });
         root.addView(sync);
 
-        // Release with the code shown in the admin panel (works without internet).
+        // Release with the code shown in the admin panel (works without internet), folded away.
+        TextView more = text("שחרור המכשיר עם קוד שחרור ›", 14, false);
+        more.setTextColor(0xFF5D6876);
+        more.setPadding(0, px(18), 0, px(6));
+        root.addView(more);
         LinearLayout c = cardBox();
-        c.addView(text("שחרור המכשיר עם קוד שחרור", 15, true));
+        c.setVisibility(View.GONE);
+        more.setOnClickListener(v -> c.setVisibility(c.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
         EditText code = new EditText(this);
         code.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         code.setHint("קוד השחרור מממשק הניהול");
@@ -206,6 +235,55 @@ public class MainActivity extends Activity {
         });
         c.addView(rel);
         root.addView(c);
+    }
+
+    /** PIN for the on-device management screen. 5 wrong tries lock it for 5 minutes. */
+    private void askPin() {
+        long lockedUntil = Prefs.getLong(this, "pin_locked_until");
+        if (System.currentTimeMillis() < lockedUntil) {
+            Toast.makeText(this, "יותר מדי ניסיונות. נסה שוב בעוד כמה דקות.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        EditText pin = new EditText(this);
+        pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        pin.setGravity(Gravity.CENTER);
+        pin.setTextSize(24);
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setPadding(px(24), px(8), px(24), 0);
+        wrap.addView(pin, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        android.app.AlertDialog d = new android.app.AlertDialog.Builder(this)
+                .setTitle("קוד ניהול")
+                .setView(wrap)
+                .setPositiveButton("כניסה", (dlg, w) -> {
+                    if (Local.checkPin(this, pin.getText().toString())) {
+                        Prefs.putLong(this, "pin_fails", 0);
+                        ManageActivity.unlockedAt = System.currentTimeMillis();
+                        startActivity(new Intent(this, ManageActivity.class));
+                    } else {
+                        long fails = Prefs.getLong(this, "pin_fails") + 1;
+                        Prefs.putLong(this, "pin_fails", fails);
+                        if (fails >= 5) {
+                            Prefs.putLong(this, "pin_fails", 0);
+                            Prefs.putLong(this, "pin_locked_until", System.currentTimeMillis() + 5 * 60_000);
+                        }
+                        Toast.makeText(this, "קוד שגוי", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("ביטול", null)
+                .create();
+        d.show();
+        pin.requestFocus();
+    }
+
+    private View kv(String k, String v) {
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(0, px(4), 0, px(4));
+        TextView a = text(k, 15, false);
+        a.setTextColor(0xFF5D6876);
+        row.addView(a, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        TextView b = text(v, 15, true);
+        row.addView(b);
+        return row;
     }
 
     // ---------------- views ----------------
