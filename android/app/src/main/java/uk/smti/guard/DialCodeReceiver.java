@@ -45,14 +45,22 @@ public class DialCodeReceiver extends BroadcastReceiver {
             boolean on = hash.equals(g.optString("on"));
             if (!off && !on) continue;
             Set<String> blocked = blocked(c);
+            Set<String> allowed = allowedOverride(c);
             JSONArray pkgs = g.optJSONArray("pkgs");
             if (pkgs != null) {
                 for (int j = 0; j < pkgs.length(); j++) {
-                    if (off) blocked.add(pkgs.optString(j));
-                    else blocked.remove(pkgs.optString(j));
+                    String pk = pkgs.optString(j);
+                    if (off) {
+                        blocked.add(pk);
+                        allowed.remove(pk);
+                    } else {
+                        blocked.remove(pk);
+                        allowed.add(pk); // "on" wins over a block from the panel, and turns disabled apps on
+                    }
                 }
             }
             Prefs.put(c, "dial_blocked", String.join(",", blocked));
+            Prefs.put(c, "dial_allowed", String.join(",", allowed));
             String name = g.optString("name", "");
             new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
                     Toast.makeText(c, (off ? "הושבתו: " : "הופעלו: ") + (name.isEmpty() ? "אפליקציות" : name), Toast.LENGTH_LONG).show());
@@ -74,6 +82,13 @@ public class DialCodeReceiver extends BroadcastReceiver {
             return true;
         }
         return false;
+    }
+
+    public static Set<String> allowedOverride(Context c) {
+        Set<String> s = new HashSet<>();
+        String v = Prefs.get(c, "dial_allowed");
+        if (v != null) for (String x : v.split(",")) if (!x.isEmpty()) s.add(x);
+        return s;
     }
 
     public static Set<String> blocked(Context c) {

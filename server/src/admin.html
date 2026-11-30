@@ -273,6 +273,7 @@ var POLICY = [
 
 async function renderDevice() {
   var data = await api("/devices/" + S.device);
+  if (!S.pub) { try { S.pub = (await api("/devices")).published; } catch (e) {} }
   S.data = data;
   var d = data.device;
   var head = '<div class="card"><div class="row"><span class="dot ' + (d.online ? "on" : "") + '"></span><h2 class="grow" style="margin:0">' + h(d.name) +
@@ -280,6 +281,9 @@ async function renderDevice() {
     '<div class="muted" style="margin-top:6px">' + h([d.manufacturer, d.model].filter(Boolean).join(" ")) + " · אנדרואיד " + h(d.android) + " · גרסת אפליקציה " + h(d.version_name || "?") +
     (d.live ? ' · <span class="live">● מחובר בזמן אמת</span>' : " · נראה " + ago(d.last_seen)) + " · " + (d.is_owner ? '<span class="ok">מנהל מכשיר</span>' : '<span class="bad">לא מנהל מכשיר</span>') + "</div>" +
     (d.last_error ? '<div class="bad" style="margin-top:6px;font-size:13px">שגיאה מהמכשיר: ' + h(d.last_error) + "</div>" : "") +
+    (S.pub && d.version_code < S.pub.versionCode ? '<div class="muted" style="margin-top:6px;color:var(--amber)">מחכה לעדכון לגרסה ' + h(S.pub.versionName) +
+      (d.upd && d.upd.vc === S.pub.versionCode ? " · הקובץ הורד " + ago(d.upd.at) + " וההתקנה ממתינה" : " · עדיין לא הורד") +
+      (d.policy.agent_always === false ? " · המכשיר במצב חיסכון ומתעורר פעם ב‑15 דקות" : "") + "</div>" : "") +
     (d.status === "pending" ? '<div class="row" style="margin-top:12px"><button class="b g" id="approve">אישור המכשיר</button><button class="b r" id="reject">דחייה</button></div>' : "") +
     "</div>";
   var tabs = [["apps", "אפליקציות"], ["net", "אינטרנט"], ["kiosk", "קיוסק"], ["times", "זמנים וקודים"], ["policy", "הגבלות"], ["info", "מיקום ומידע"], ["actions", "פעולות"], ["install", "התקנה"], ["log", "היסטוריה"]];

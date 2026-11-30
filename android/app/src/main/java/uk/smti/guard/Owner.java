@@ -419,16 +419,24 @@ public final class Owner {
         boolean approveNew = policy.optBoolean("approve_new", true) && !allowed.isEmpty();
         Set<String> essential = Apps.essential(c);
         Set<String> dialBlocked = DialCodeReceiver.blocked(c);
+        Set<String> dialAllowed = DialCodeReceiver.allowedOverride(c);
         for (ApplicationInfo ai : Apps.all(c)) {
             String pkg = ai.packageName;
             boolean hide;
+            boolean enable = false;
             if (pkg.equals(c.getPackageName()) || pkg.equals("android") || pkg.equals("com.android.systemui")
                     || kioskApps(policy).contains(pkg) || pkg.equals(policy.optString("vpn_pkg"))) {
                 hide = false;
-            } else if (blocked.contains(pkg) || dialBlocked.contains(pkg)) {
+            } else if (dialBlocked.contains(pkg)) {
+                hide = true;
+            } else if (dialAllowed.contains(pkg)) {
+                hide = false;
+                enable = true;
+            } else if (blocked.contains(pkg)) {
                 hide = true;
             } else if (allowed.contains(pkg) || Prefs.isTempAllowed(c, pkg)) {
                 hide = false;
+                enable = true; // allowed means usable: a disabled app is turned on
             } else {
                 hide = approveNew && !essential.contains(pkg);
             }
@@ -436,6 +444,13 @@ public final class Owner {
                 if (dpm.isApplicationHidden(admin, pkg) != hide) dpm.setApplicationHidden(admin, pkg, hide);
             } catch (Exception ex) {
                 err.append("hide:").append(pkg).append(' ');
+            }
+            if (enable && !ai.enabled) {
+                try {
+                    dpm.enableSystemApp(admin, pkg);
+                } catch (Exception ex) {
+                    err.append("enable:").append(pkg).append(' ');
+                }
             }
         }
         String s = err.toString().trim();

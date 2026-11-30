@@ -150,7 +150,11 @@ export default {
       return serveApk(env, `apk/${rel.version_code}.apk`, `smt-mdm-${rel.version_name || rel.version_code}.apk`);
     }
     let m = path.match(/^\/apk\/(\d+)\.apk$/);
-    if (m && method === "GET") return serveApk(env, `apk/${m[1]}.apk`, `smt-mdm-${m[1]}.apk`);
+    if (m && method === "GET") {
+      const auth = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      if (auth) await h.updateDownloaded(req.headers.get("x-device-id"), auth, Number(m[1]));
+      return serveApk(env, `apk/${m[1]}.apk`, `smt-mdm-${m[1]}.apk`);
+    }
 
     // ----- device API -----
     if (path === "/api/device/register" && method === "POST") {

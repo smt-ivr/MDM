@@ -521,14 +521,16 @@ public class AgentService extends Service {
     private void selfUpdate(JSONObject upd) {
         int vc = upd.optInt("versionCode");
         if (vc <= BuildConfigCompat.versionCode(this)) return;
-        // Retry the same version at most once an hour.
-        if (vc == (int) Prefs.getLong(this, "upd_vc") && System.currentTimeMillis() - Prefs.getLong(this, "upd_at") < 3600_000) return;
+        // Retry the same version at most every 10 minutes.
+        if (vc == (int) Prefs.getLong(this, "upd_vc") && System.currentTimeMillis() - Prefs.getLong(this, "upd_at") < 600_000) return;
         Prefs.putLong(this, "upd_vc", vc);
         Prefs.putLong(this, "upd_at", System.currentTimeMillis());
         try {
             File f = new File(getCacheDir(), "update-" + vc + ".apk");
             Net.download(this, upd.getString("path"), upd.optString("sha256", null), f);
             Installer.install(this, f, 0, true);
+            // Stay up until Android installs the new version (it restarts us), even in light mode.
+            quickNext = true;
         } catch (Exception e) {
             Prefs.put(this, "apply_error", "עדכון נכשל: " + e.getMessage());
         }

@@ -31,6 +31,12 @@ public class InstallReceiver extends BroadcastReceiver {
             new File(file).delete();
         long cmd = intent.getLongExtra(Installer.EXTRA_CMD, 0);
         boolean ok = status == PackageInstaller.STATUS_SUCCESS;
+        if (!ok && intent.getBooleanExtra(Installer.EXTRA_SELF, false)) {
+            // A failed self update is reported to the panel and retried soon.
+            String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+            Prefs.put(c, "apply_error", "עדכון האפליקציה נכשל: " + (msg == null ? ("קוד " + status) : msg));
+            Prefs.putLong(c, "upd_at", System.currentTimeMillis() - 540_000);
+        }
         String pkg = intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME);
         if (ok && pkg != null && intent.getStringExtra("uninstall") == null) Prefs.allowTemp(c, pkg);
         if (cmd > 0) {

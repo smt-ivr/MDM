@@ -206,7 +206,7 @@ export class Hub extends DurableObject {
       CREATE TABLE IF NOT EXISTS login_fail (key TEXT PRIMARY KEY, count INTEGER, since INTEGER);
     `);
     // Columns added after the first version.
-    for (const col of ["info TEXT", "loc TEXT"]) {
+    for (const col of ["info TEXT", "loc TEXT", "upd TEXT"]) {
       try {
         this.sql.exec("ALTER TABLE devices ADD COLUMN " + col);
       } catch {
@@ -219,6 +219,11 @@ export class Hub extends DurableObject {
       } catch {
         // already there
       }
+    }
+    // Once: apps that are disabled on the device count as blocked (allowing them turns them on).
+    if (!this.one("SELECT value FROM settings WHERE key='mig_disabled_blocked'")) {
+      this.sql.exec("UPDATE apps SET state='blocked' WHERE disabled=1 AND state='allowed'");
+      this.sql.exec("INSERT INTO settings(key,value) VALUES('mig_disabled_blocked','1')");
     }
     // Devices answer "ping" without waking this object.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
@@ -532,7 +537,10 @@ export class Hub extends DurableObject {
       const pkg = clip(a.pkg, 200);
       if (!pkg || seen.has(pkg)) continue;
       seen.add(pkg);
-      const exists = this.one("SELECT state FROM apps WHERE device_id=? AND pkg=?", d.id, pkg);
+      const exists = this.one("SELECT state, disabled FROM apps WHERE device_id=? AND pkg=?", d.id, pkg);
+      if (exists && a.disabled && !exists.disabled && exists.state === "allowed") {
+        this.sql.exec("UPDATE apps SET state='blocked' WHERE device_id=? AND pkg=?", d.id, pkg);
+      }
       if (exists) {
         this.sql.exec(
           "UPDATE apps SET label=?, system=?, launcher=MAX(launcher, ?), disabled=?, installed=1 WHERE device_id=? AND pkg=?",
@@ -540,7 +548,7 @@ export class Hub extends DurableObject {
         );
       } else {
         // Apps that were there before approval are allowed. Later ones wait for the admin.
-        const state = approved && policy.approve_new ? "pending" : "allowed";
+        const state = a.disabled ? "blocked" : approved && policy.approve_new ? "pending" : "allowed";
         this.sql.exec(
           "INSERT INTO apps(device_id,pkg,label,system,launcher,state,installed,first_seen,disabled) VALUES(?,?,?,?,?,?,1,?,?)",
           d.id, pkg, clip(a.label, 100), a.system ? 1 : 0, a.launcher ? 1 : 0, state, now, a.disabled ? 1 : 0
@@ -559,6 +567,13 @@ export class Hub extends DurableObject {
       if (this.one("SELECT 1 AS x FROM apps WHERE device_id=? AND pkg=?", id, String(p))) out.push(String(p));
     }
     return out;
+  }
+
+  /** The device downloaded an update file (shown in the panel to see updates moving). */
+  async updateDownloaded(id, token, vc) {
+    const d = await this.authDevice(id, token);
+    if (!d) return;
+    this.sql.exec("UPDATE devices SET upd=? WHERE id=?", JSON.stringify({ vc, at: Date.now() }), d.id);
   }
 
   iconsSaved(pkgs) {
@@ -602,6 +617,7 @@ export class Hub extends DurableObject {
     d.live = this.connected(id);
     d.online = d.live || (!!d.last_seen && Date.now() - d.last_seen < ONLINE_MS);
     d.info = d.info ? JSON.parse(d.info) : null;
+    d.upd = d.upd ? JSON.parse(d.upd) : null;
     d.loc = d.loc ? JSON.parse(d.loc) : null;
     const track = this.all("SELECT lat, lng, at FROM locations WHERE device_id=? AND at > ? ORDER BY at", id, Date.now() - 86400 * 1000);
     const apps = this.all(
