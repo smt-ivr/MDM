@@ -71,6 +71,7 @@ export const DEFAULT_POLICY = {
   // dial codes: [{name, pkgs, off: "1234", on: "5678"}] typed as *#*#code#*#* in the phone app
   dial_codes: [],
   remote_screen: true, // the admin may view and control the screen (needs the accessibility service on the device)
+  remote_camera: true, // the admin may view the camera
   remote_notice: false, // show a notice on the device while its screen is watched
   agent_always: true, // the agent runs all the time (instant changes); off = wakes every 15 minutes, nothing stays running
   // managing from the device itself
@@ -305,7 +306,6 @@ export class Hub extends DurableObject {
       const pair = new WebSocketPair();
       this.ctx.acceptWebSocket(pair[1], ["admin:" + id]);
       pair[1].serializeAttachment({ admin: id, at: Date.now() });
-      this.toDevice(id, JSON.stringify({ t: "screen", on: true }));
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
     const auth = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
@@ -321,13 +321,6 @@ export class Hub extends DurableObject {
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1], [d.id]);
     pair[1].serializeAttachment({ at: Date.now() });
-    if (this.ctx.getWebSockets("admin:" + d.id).length) {
-      try {
-        pair[1].send(JSON.stringify({ t: "screen", on: true }));
-      } catch {
-        // not open yet
-      }
-    }
     this.sql.exec("UPDATE devices SET last_seen=? WHERE id=?", Date.now(), d.id);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
@@ -370,7 +363,10 @@ export class Hub extends DurableObject {
     if (att.admin) {
       // Stop the screen when nobody watches any more.
       const left = this.ctx.getWebSockets("admin:" + att.admin).filter((x) => x !== ws && x.readyState === 1);
-      if (!left.length) this.toDevice(att.admin, JSON.stringify({ t: "screen", on: false }));
+      if (!left.length) {
+        this.toDevice(att.admin, JSON.stringify({ t: "screen", on: false }));
+        this.toDevice(att.admin, JSON.stringify({ t: "camera", on: false }));
+      }
     }
   }
 

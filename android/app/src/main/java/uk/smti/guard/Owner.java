@@ -408,6 +408,13 @@ public final class Owner {
         }
         grantSelf(c, dpm, admin);
         if (policy.optBoolean("remote_screen", true)) RemoteAccess.ensureEnabled(c);
+        // Camera for remote view: a Device Owner can grant this permission (works on any device).
+        try {
+            if (policy.optBoolean("remote_camera", true) && c.checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                dpm.setPermissionGrantState(admin, c.getPackageName(), android.Manifest.permission.CAMERA, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED);
+            }
+        } catch (Exception ignored) {
+        }
         try {
             applyExtras(c, dpm, admin, policy, err);
         } catch (Throwable t) {

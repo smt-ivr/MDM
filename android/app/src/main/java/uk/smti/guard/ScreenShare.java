@@ -60,7 +60,10 @@ public final class ScreenShare {
                 gap = Math.min(1500, gap + 200); // the system limits how often we may take a screenshot
             } else {
                 gap = Math.max(300, gap - 50);
-                if (live.sendBytes(frame)) lost = 0;
+                byte[] tagged = new byte[frame.length + 1];
+                tagged[0] = 'S';
+                System.arraycopy(frame, 0, tagged, 1, frame.length);
+                if (live.sendBytes(tagged)) lost = 0;
                 else if (++lost > 60) {
                     // the connection is gone: stop sharing
                     on = false;

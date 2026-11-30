@@ -37,9 +37,9 @@ public final class Usage {
             o.put("audio", am.isMusicActive()); // true when any app is playing sound; no permission needed
             int mode = am.getMode();
             o.put("inCall", mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION);
+            o.put("usageAccess", hasUsageAccess(c));
         } catch (Exception ignored) {
         }
-        o.put("usageAccess", hasUsageAccess(c));
         if (!hasUsageAccess(c)) return;
         try {
             // From RemoteAccess if it is on, otherwise from usage events.

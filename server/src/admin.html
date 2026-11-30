@@ -238,6 +238,7 @@ var POLICY = [
   ["block_apps_control", "חסימת עצירה/ניקוי נתונים של אפליקציות", ""],
   ["sec", "מערכת"],
   ["remote_screen", "צפייה ושליטה מרחוק במסך", "מאפשר את לשונית \"מסך\"."],
+  ["remote_camera", "צפייה במצלמה מרחוק", "מאפשר את לשונית \"מצלמה\". עובד גם במכשירים ישנים."],
   ["remote_notice", "הצגת התראה במכשיר בזמן צפייה", "כבוי = צופים בלי שתופיע התראה על המסך"],
   ["agent_always", "אפליקציית הניהול פועלת כל הזמן", "דלוק: שינויים מגיעים תוך שנייה, ואפליקציה חדשה נחסמת מיד. כבוי: האפליקציה מתעוררת פעם ב‑15 דקות, מסתנכרנת ונסגרת – חוסך סוללה, אבל שינויים מגיעים עד 15 דקות. החסימות עצמן נשארות פעילות בכל מקרה."],
   ["no_lock_screen", "בלי מסך נעילה", "אחרי כיבוי המסך הוא חוזר ישר לפעולה"],
@@ -278,7 +279,7 @@ var POLICY = [
 ];
 
 async function renderDevice() {
-  if (S.tab !== "screen") closeScreen();
+  if (S.tab !== "screen" && S.tab !== "camera") closeScreen();
   var data = await api("/devices/" + S.device);
   if (!S.pub) { try { S.pub = (await api("/devices")).published; } catch (e) {} }
   S.data = data;
@@ -294,7 +295,7 @@ async function renderDevice() {
       ' <button class="b" style="padding:3px 10px;font-size:13px" id="updnow">עדכן עכשיו</button></div>' : "") +
     (d.status === "pending" ? '<div class="row" style="margin-top:12px"><button class="b g" id="approve">אישור המכשיר</button><button class="b r" id="reject">דחייה</button></div>' : "") +
     "</div>";
-  var tabs = [["screen", "מסך"], ["apps", "אפליקציות"], ["net", "אינטרנט"], ["kiosk", "קיוסק"], ["times", "זמנים וקודים"], ["policy", "הגבלות"], ["info", "מיקום ומידע"], ["actions", "פעולות"], ["install", "התקנה"], ["log", "היסטוריה"]];
+  var tabs = [["screen", "מסך"], ["camera", "מצלמה"], ["apps", "אפליקציות"], ["net", "אינטרנט"], ["kiosk", "קיוסק"], ["times", "זמנים וקודים"], ["policy", "הגבלות"], ["info", "מיקום ומידע"], ["actions", "פעולות"], ["install", "התקנה"], ["log", "היסטוריה"]];
   var body = '<div class="card"><div class="tabs">' + tabs.map(function (t) { return '<button data-tab="' + t[0] + '" class="' + (S.tab === t[0] ? "on" : "") + '">' + t[1] + "</button>"; }).join("") + "</div>" +
     '<div id="tabbody"></div></div>';
   $("app").innerHTML = shell(head + body);
@@ -310,7 +311,7 @@ async function renderDevice() {
   };
   if ($("approve")) $("approve").onclick = async function () { await api("/devices/" + d.id + "/approve", { body: {} }); toast("אושר"); renderDevice(); };
   if ($("reject")) $("reject").onclick = async function () { if (!confirm("לדחות?")) return; await api("/devices/" + d.id + "/reject", { body: {} }); renderDevice(); };
-  ({ screen: tabScreen, apps: tabApps, net: tabNet, kiosk: tabKiosk, times: tabTimes, policy: tabPolicy, info: tabInfo, actions: tabActions, install: tabInstall, log: tabLog })[S.tab]();
+  ({ screen: tabScreen, camera: tabCamera, apps: tabApps, net: tabNet, kiosk: tabKiosk, times: tabTimes, policy: tabPolicy, info: tabInfo, actions: tabActions, install: tabInstall, log: tabLog })[S.tab]();
 }
 
 function tabApps() {
@@ -459,16 +460,19 @@ function tabScreen() {
   var proto = location.protocol === "https:" ? "wss://" : "ws://";
   var ws = new WebSocket(proto + location.host + "/mdm/api/admin/screen/" + encodeURIComponent(d.id));
   ws.binaryType = "blob";
-  scr = { ws: ws, url: null, frames: 0, last: 0 };
+  scr = { ws: ws, url: null, frames: 0, last: 0, kind: "screen" };
   var img = $("scr");
-  ws.onopen = function () { $("scrstat").textContent = "מחובר, ממתין לתמונה…"; };
+  ws.onopen = function () { $("scrstat").textContent = "מחובר, ממתין לתמונה…"; send({ t: "screen", on: true }); };
   ws.onclose = function () { if (scr && scr.ws === ws) $("scrstat").textContent = "החיבור נסגר"; };
-  ws.onmessage = function (e) {
+  var want = scr.kind === "camera" ? 67 : 83; // 'C' or 'S'
+  ws.onmessage = async function (e) {
     if (!(e.data instanceof Blob)) return;
-    var u = URL.createObjectURL(e.data);
+    var head = new Uint8Array(await e.data.slice(0, 1).arrayBuffer());
+    if (head[0] !== want) return;
+    var u = URL.createObjectURL(e.data.slice(1));
     img.onload = function () { if (scr && scr.url && scr.url !== u) URL.revokeObjectURL(scr.url); if (scr) scr.url = u; };
     img.src = u;
-    $("scrmsg").style.display = "none";
+    var mg = $("scrmsg"); if (mg) mg.style.display = "none";
     scr.frames++; scr.last = Date.now();
   };
   scr.timer = setInterval(function () {
@@ -492,6 +496,52 @@ function tabScreen() {
   document.querySelector("[data-wake]").onclick = function () { api("/devices/" + d.id + "/command", { body: { type: "wake" } }); };
   $("scrsend").onclick = function () { var t = $("scrtxt").value; if (t) { send({ t: "text", s: t }); $("scrtxt").value = ""; } };
   $("screnter").onclick = function () { send({ t: "enter" }); };
+}
+
+function tabCamera() {
+  var d = S.data.device, i = d.info || {}, p = pol();
+  closeScreen();
+  var warn = "";
+  if (p.remote_camera === false) warn = "צפייה במצלמה כבויה למכשיר הזה (לשונית הגבלות ← מערכת).";
+  else if (p.block_camera) warn = "המצלמה חסומה בהגבלות המכשיר. בטל את \"חסימת מצלמה\" בלשונית הגבלות ← חומרה.";
+  else if (i.cam === false) warn = "עדיין אין הרשאת מצלמה במכשיר. תתקבל אוטומטית בעדכון/סנכרון הבא (מנהל המכשיר מעניק אותה).";
+  else if (p.agent_always === false) warn = "המכשיר במצב חיסכון ולכן אינו מחובר כל הזמן. הדלק \"אפליקציית הניהול פועלת כל הזמן\" כדי לצפות.";
+  var S0 = S.camFacing || "back", Z = S.camZoom || 1;
+  $("tabbody").innerHTML =
+    (warn ? '<div class="card" style="background:var(--bg);color:var(--amber)">' + h(warn) + "</div>" : "") +
+    '<div class="row" style="margin-bottom:10px"><div class="seg"><button id="cback" class="' + (S0 === "back" ? "on allow" : "") + '">אחורית</button><button id="cfront" class="' + (S0 === "front" ? "on allow" : "") + '">קדמית</button></div>' +
+    '<span class="grow"></span><span class="muted" id="scrstat">מתחבר…</span></div>' +
+    '<div id="scrwrap"><img id="scr" alt="" draggable="false"><div id="scrmsg">ממתין לתמונה מהמצלמה…</div></div>' +
+    '<div class="row" style="margin-top:10px"><span>זום</span><input type="range" id="czoom" min="1" max="8" step="0.5" value="' + Z + '" style="flex:1"><b id="czv">' + Z + '×</b></div>';
+  var proto = location.protocol === "https:" ? "wss://" : "ws://";
+  var ws = new WebSocket(proto + location.host + "/mdm/api/admin/screen/" + encodeURIComponent(d.id));
+  ws.binaryType = "blob";
+  scr = { ws: ws, url: null, frames: 0, last: 0, kind: "camera" };
+  var img = $("scr");
+  function send(o) { if (ws.readyState === 1) ws.send(JSON.stringify(o)); }
+  function on() { send({ t: "camera", on: true, facing: S.camFacing || "back", zoom: S.camZoom || 1 }); }
+  ws.onopen = function () { $("scrstat").textContent = "מחובר, ממתין לתמונה…"; on(); };
+  ws.onclose = function () { if (scr && scr.ws === ws) { var st = $("scrstat"); if (st) st.textContent = "החיבור נסגר"; } };
+  var want = 67;
+  ws.onmessage = async function (e) {
+    if (!(e.data instanceof Blob)) return;
+    var head = new Uint8Array(await e.data.slice(0, 1).arrayBuffer());
+    if (head[0] !== want) return;
+    var u = URL.createObjectURL(e.data.slice(1));
+    img.onload = function () { if (scr && scr.url && scr.url !== u) URL.revokeObjectURL(scr.url); if (scr) scr.url = u; };
+    img.src = u;
+    var mg = $("scrmsg"); if (mg) mg.style.display = "none";
+    scr.frames++; scr.last = Date.now();
+  };
+  scr.timer = setInterval(function () {
+    if (!scr) return; var st = $("scrstat"); if (!st) return closeScreen();
+    if (scr.last && Date.now() - scr.last > 6000) st.textContent = "אין תמונה";
+    else if (scr.last) st.textContent = "חי · " + scr.frames + " תמונות";
+  }, 1000);
+  $("cback").onclick = function () { S.camFacing = "back"; on(); $("cback").classList.add("on", "allow"); $("cfront").classList.remove("on", "allow"); };
+  $("cfront").onclick = function () { S.camFacing = "front"; on(); $("cfront").classList.add("on", "allow"); $("cback").classList.remove("on", "allow"); };
+  var zt;
+  $("czoom").oninput = function () { S.camZoom = +this.value; $("czv").textContent = this.value + "×"; clearTimeout(zt); zt = setTimeout(on, 250); };
 }
 
 // ---------- shared helpers for policy lists ----------

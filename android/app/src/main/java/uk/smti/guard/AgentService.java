@@ -140,10 +140,20 @@ public class AgentService extends Service {
 
             @Override
             public void onMessage(JSONObject m) {
-                if ("screen".equals(m.optString("t"))) {
-                    JSONObject p = Prefs.policy(AgentService.this);
+                String t = m.optString("t");
+                JSONObject p = Prefs.policy(AgentService.this);
+                if ("screen".equals(t)) {
                     boolean allowed = p != null && p.optBoolean("remote_screen", true);
+                    if (m.optBoolean("on") && allowed) CameraService.stop(AgentService.this);
                     ScreenShare.set(AgentService.this, live, m.optBoolean("on") && allowed);
+                } else if ("camera".equals(t)) {
+                    boolean allowed = p != null && p.optBoolean("remote_camera", true);
+                    if (m.optBoolean("on") && allowed) {
+                        ScreenShare.set(AgentService.this, live, false);
+                        CameraService.start(AgentService.this, live, m.optString("facing", "back"), (float) m.optDouble("zoom", 1));
+                    } else {
+                        CameraService.stop(AgentService.this);
+                    }
                 } else {
                     ScreenShare.control(m);
                 }
@@ -239,6 +249,7 @@ public class AgentService extends Service {
         } catch (Exception ignored) {
         }
         ScreenShare.set(this, live, false);
+        CameraService.stop(this);
         if (live != null) live.stop();
         DeviceInfo.stopTracking(this);
         if (thread != null) thread.quitSafely();
