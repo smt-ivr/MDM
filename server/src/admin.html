@@ -31,6 +31,7 @@ button.p{background:var(--blue);border-color:var(--blue);color:#fff}
 button.g{background:var(--green);border-color:var(--green);color:#fff}
 button.r{color:var(--red);border-color:var(--red)}
 button:disabled{opacity:.5;cursor:default}
+input[type=range]{direction:ltr}
 input[type=text],input[type=password],input[type=search],textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--text);font:inherit}
 .dev{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;cursor:pointer;background:var(--card)}
 .dev:hover{border-color:var(--blue2)}
@@ -585,7 +586,7 @@ function tabTimes() {
     '<div class="muted">אפליקציות (או כל המכשיר) שיעבדו רק בשעות מסוימות, או ייחסמו בשעות מסוימות. בזמן החסימה האפליקציה מופיעה כ"מושהית על ידי המנהל".</div>' +
     (rules.length ? "<table style=\"margin-top:10px\">" + rules.map(function (r, i) {
       return "<tr><td><b>" + h(r.name || (r.mode === "only" ? "פתוח רק בשעות" : "חסום בשעות")) + '</b><div class="muted">' + r.pkgs.map(labelOf).map(h).join(", ") + "</div></td><td>" +
-        (r.mode === "only" ? "פתוח " : "חסום ") + h(r.from) + "–" + h(r.to) + '<div class="muted">' + (r.days.length === 7 ? "כל יום" : r.days.map(function (d) { return DAYS[d]; }).join(" ")) + '</div></td><td><button class="b r" data-deltime="' + i + '">מחיקה</button></td></tr>';
+        (r.mode === "only" ? "פתוח " : "חסום ") + '<span dir="ltr">' + h(r.from) + "–" + h(r.to) + "</span>" + '<div class="muted">' + (r.days.length === 7 ? "כל יום" : r.days.map(function (d) { return DAYS[d]; }).join(" ")) + '</div></td><td><button class="b r" data-deltime="' + i + '">מחיקה</button></td></tr>';
     }).join("") + "</table>" : '<div class="empty">אין חוקי זמנים</div>') +
     '<div class="card" style="margin-top:12px;background:var(--bg)"><h3>חוק חדש</h3>' +
     '<input type="text" id="tname" placeholder="שם (לא חובה), למשל: לילה">' +
