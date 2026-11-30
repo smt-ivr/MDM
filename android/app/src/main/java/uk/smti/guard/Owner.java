@@ -125,13 +125,16 @@ public final class Owner {
             }
         }
 
-        // Always-on VPN
+        // Always-on VPN: our own firewall, or another VPN app
         try {
-            String vpn = p.optString("vpn_pkg", "").trim();
+            String vpn = FirewallVpn.wanted(p) ? c.getPackageName() : p.optString("vpn_pkg", "").trim();
             String cur = dpm.getAlwaysOnVpnPackage(admin);
             boolean lock = p.optBoolean("vpn_lockdown", false);
             if (vpn.isEmpty()) {
                 if (cur != null) dpm.setAlwaysOnVpnPackage(admin, null, false);
+            } else if (vpn.equals(c.getPackageName())) {
+                if (!vpn.equals(cur)) dpm.setAlwaysOnVpnPackage(admin, vpn, false);
+                dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_VPN);
             } else if (!vpn.equals(cur) || (sdk >= 29 && dpm.isAlwaysOnVpnLockdownEnabled(admin) != lock)) {
                 dpm.setAlwaysOnVpnPackage(admin, vpn, lock);
             }
@@ -179,41 +182,143 @@ public final class Owner {
             }
         }
 
-        // Kiosk: one app only
+        // Kiosk: only the chosen apps, pinned to the screen
         try {
-            String kiosk = p.optString("kiosk_pkg", "").trim();
-            String prev = Prefs.get(c, "kiosk");
-            if (kiosk.isEmpty()) {
-                if (prev != null) {
-                    dpm.setLockTaskPackages(admin, new String[0]);
-                    Prefs.put(c, "kiosk", null);
-                }
-            } else {
-                dpm.setLockTaskPackages(admin, new String[]{c.getPackageName(), kiosk});
-                if (sdk >= 28) dpm.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_NONE);
-                if (!kiosk.equals(prev)) {
-                    Prefs.put(c, "kiosk", kiosk);
-                    startKiosk(c, kiosk);
-                }
-            }
+            applyKiosk(c, dpm, admin, p);
         } catch (Exception e) {
             err.append("kiosk:").append(e.getMessage()).append(' ');
         }
+
+        // Protected apps: no uninstall, force stop or clearing data
+        try {
+            applyProtected(c, dpm, admin, p);
+        } catch (Exception e) {
+            err.append("protect:").append(e.getMessage()).append(' ');
+        }
+
+        // Time rules
+        try {
+            applySchedule(c, dpm, admin, p);
+        } catch (Exception e) {
+            err.append("schedule:").append(e.getMessage()).append(' ');
+        }
+
+        // Firewall tunnel
+        try {
+            FirewallVpn.update(c, p);
+        } catch (Exception e) {
+            err.append("firewall:").append(e.getMessage()).append(' ');
+        }
     }
 
-    /** Opens the kiosk app pinned to the screen. */
-    public static void startKiosk(Context c, String pkg) {
-        try {
-            android.content.Intent i = c.getPackageManager().getLaunchIntentForPackage(pkg);
-            if (i == null) return;
-            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
-            if (Build.VERSION.SDK_INT >= 28) {
-                android.app.ActivityOptions o = android.app.ActivityOptions.makeBasic().setLockTaskEnabled(true);
-                c.startActivity(i, o.toBundle());
-            } else {
-                c.startActivity(i);
+    static java.util.List<String> list(JSONObject p, String key) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        JSONArray a = p.optJSONArray(key);
+        if (a != null) for (int i = 0; i < a.length(); i++) if (!a.optString(i).isEmpty()) out.add(a.optString(i));
+        return out;
+    }
+
+    static java.util.List<String> kioskApps(JSONObject p) {
+        java.util.List<String> apps = list(p, "kiosk_apps");
+        if (apps.isEmpty() && !p.optString("kiosk_pkg", "").isEmpty()) apps.add(p.optString("kiosk_pkg"));
+        return apps;
+    }
+
+    static void applyKiosk(Context c, DevicePolicyManager dpm, ComponentName admin, JSONObject p) {
+        java.util.List<String> apps = kioskApps(p);
+        ComponentName home = new ComponentName(c, KioskActivity.class);
+        android.content.pm.PackageManager pm = c.getPackageManager();
+        String prev = Prefs.get(c, "kiosk");
+        if (apps.isEmpty()) {
+            if (prev != null) {
+                dpm.setLockTaskPackages(admin, new String[0]);
+                dpm.clearPackagePersistentPreferredActivities(admin, c.getPackageName());
+                pm.setComponentEnabledSetting(home, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, android.content.pm.PackageManager.DONT_KILL_APP);
+                Prefs.put(c, "kiosk", null);
             }
+            return;
+        }
+        java.util.List<String> pkgs = new java.util.ArrayList<>(apps);
+        pkgs.add(c.getPackageName());
+        dpm.setLockTaskPackages(admin, pkgs.toArray(new String[0]));
+        if (Build.VERSION.SDK_INT >= 28) {
+            int f = DevicePolicyManager.LOCK_TASK_FEATURE_NONE;
+            boolean homeBtn = p.optBoolean("kiosk_home", false);
+            if (homeBtn) f |= DevicePolicyManager.LOCK_TASK_FEATURE_HOME;
+            if (homeBtn && p.optBoolean("kiosk_recents", false)) f |= DevicePolicyManager.LOCK_TASK_FEATURE_OVERVIEW;
+            if (homeBtn && p.optBoolean("kiosk_notifications", false)) f |= DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS;
+            if (p.optBoolean("kiosk_status", true)) f |= DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO;
+            if (p.optBoolean("kiosk_power", true)) f |= DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS;
+            dpm.setLockTaskFeatures(admin, f);
+        }
+        pm.setComponentEnabledSetting(home, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, android.content.pm.PackageManager.DONT_KILL_APP);
+        android.content.IntentFilter hf = new android.content.IntentFilter(android.content.Intent.ACTION_MAIN);
+        hf.addCategory(android.content.Intent.CATEGORY_HOME);
+        hf.addCategory(android.content.Intent.CATEGORY_DEFAULT);
+        dpm.addPersistentPreferredActivity(admin, hf, home);
+        String sig = String.join(",", apps);
+        if (!sig.equals(prev)) {
+            Prefs.put(c, "kiosk", sig);
+            startKiosk(c, null);
+        }
+    }
+
+    static void applyProtected(Context c, DevicePolicyManager dpm, ComponentName admin, JSONObject p) {
+        java.util.List<String> apps = list(p, "protect_apps");
+        Set<String> prev = new HashSet<>(java.util.Arrays.asList((Prefs.get(c, "protected") == null ? "" : Prefs.get(c, "protected")).split(",")));
+        for (String pkg : apps) {
+            try {
+                dpm.setUninstallBlocked(admin, pkg, true);
+            } catch (Exception ignored) {
+            }
+        }
+        for (String pkg : prev) {
+            if (pkg.isEmpty() || apps.contains(pkg) || pkg.equals(c.getPackageName())) continue;
+            try {
+                dpm.setUninstallBlocked(admin, pkg, false);
+            } catch (Exception ignored) {
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            java.util.List<String> noControl = new java.util.ArrayList<>(apps);
+            noControl.add(c.getPackageName()); // the agent itself can never be stopped or cleared
+            dpm.setUserControlDisabledPackages(admin, noControl);
+        }
+        Prefs.put(c, "protected", String.join(",", apps));
+    }
+
+    /** Called every minute: time rules change with the clock. */
+    public static synchronized void scheduleTick(Context c) {
+        if (!isOwner(c)) return;
+        JSONObject p = Prefs.policy(c);
+        if (p == null) return;
+        try {
+            applySchedule(c, c.getSystemService(DevicePolicyManager.class), AdminReceiver.component(c), p);
         } catch (Exception ignored) {
+        }
+    }
+
+    static void applySchedule(Context c, DevicePolicyManager dpm, ComponentName admin, JSONObject p) {
+        Set<String> now = Schedule.pausedNow(c, p);
+        String prevS = Prefs.get(c, "paused");
+        Set<String> prev = new HashSet<>();
+        if (prevS != null && !prevS.isEmpty()) prev.addAll(java.util.Arrays.asList(prevS.split(",")));
+        Set<String> off = new HashSet<>(prev);
+        off.removeAll(now);
+        if (!off.isEmpty()) dpm.setPackagesSuspended(admin, off.toArray(new String[0]), false);
+        Set<String> on = new HashSet<>(now);
+        on.removeAll(prev);
+        if (!on.isEmpty()) dpm.setPackagesSuspended(admin, on.toArray(new String[0]), true);
+        Prefs.put(c, "paused", String.join(",", now));
+    }
+
+    /** Opens the kiosk screen (pinned); it opens the app itself when there is only one. */
+    public static void startKiosk(Context c, String ignored) {
+        try {
+            c.startActivity(new android.content.Intent(c, KioskActivity.class)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        } catch (Exception e) {
+            // ignore
         }
     }
 
@@ -263,7 +368,7 @@ public final class Owner {
             String pkg = ai.packageName;
             boolean hide;
             if (pkg.equals(c.getPackageName()) || pkg.equals("android") || pkg.equals("com.android.systemui")
-                    || pkg.equals(policy.optString("kiosk_pkg")) || pkg.equals(policy.optString("vpn_pkg"))) {
+                    || kioskApps(policy).contains(pkg) || pkg.equals(policy.optString("vpn_pkg"))) {
                 hide = false;
             } else if (blocked.contains(pkg)) {
                 hide = true;
@@ -318,7 +423,9 @@ public final class Owner {
             JSONObject off = new JSONObject();
             off.put("no_lock_screen", false);
             off.put("track_location", false);
+            off.put("firewall", false);
             applyExtras(c, dpm, admin, off, new StringBuilder());
+            if (Build.VERSION.SDK_INT >= 30) dpm.setUserControlDisabledPackages(admin, new java.util.ArrayList<>());
             if (Build.VERSION.SDK_INT >= 33) dpm.setWifiSsidPolicy(null);
         } catch (Throwable ignored) {
         }

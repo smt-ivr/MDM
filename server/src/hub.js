@@ -46,13 +46,51 @@ export const DEFAULT_POLICY = {
   block_calls: false,
   // location
   track_location: true,
+  // internet firewall (a local VPN inside the app that filters DNS per app)
+  firewall: false,
+  net_mode: "all", // all | allow (only net_apps have internet) | block (net_apps have no internet)
+  net_apps: [],
+  dns_block: "", // domains blocked for everyone, comma/newline separated
+  app_rules: [], // [{pkg, mode: "block"|"only", domains: "a.com, b.com"}]
+  dns_upstream: "1.1.1.1",
+  dns_log: true, // send which domains each app uses
+  // apps that cannot be removed, stopped or cleared
+  protect_apps: [],
+  // kiosk
+  kiosk_apps: [],
+  kiosk_home: false,
+  kiosk_recents: false,
+  kiosk_notifications: false,
+  kiosk_status: true,
+  kiosk_power: true,
+  // time rules: [{pkgs: ["*"] or [...], days: [0..6], from: "22:00", to: "07:00", mode: "block"|"only"}]
+  schedules: [],
   // managing from the device itself
   local_admin: false, // a management screen inside the app, behind a PIN
   local_pin: "",
   block_location_config: false, // turning location off
 };
 
-const POLICY_STRINGS = ["kiosk_pkg", "wifi_allowed", "vpn_pkg", "private_dns", "proxy", "local_pin"];
+const POLICY_STRINGS = ["kiosk_pkg", "wifi_allowed", "vpn_pkg", "private_dns", "proxy", "local_pin", "net_mode", "dns_block", "dns_upstream"];
+const POLICY_LISTS = ["net_apps", "protect_apps", "kiosk_apps", "app_rules", "schedules"];
+
+function cleanList(k, v) {
+  if (!Array.isArray(v)) return [];
+  if (k === "app_rules") {
+    return v.slice(0, 200).filter((r) => r && r.pkg).map((r) => ({
+      pkg: clip(r.pkg, 200), mode: r.mode === "only" ? "only" : "block", domains: clip(r.domains || "", 4000),
+    }));
+  }
+  if (k === "schedules") {
+    const t = (x) => (/^\d{1,2}:\d{2}$/.test(String(x)) ? String(x).padStart(5, "0") : "00:00");
+    return v.slice(0, 100).filter((r) => r && Array.isArray(r.pkgs)).map((r) => ({
+      pkgs: r.pkgs.slice(0, 500).map((p) => clip(p, 200)),
+      days: (Array.isArray(r.days) ? r.days : [0, 1, 2, 3, 4, 5, 6]).map((d) => d | 0).filter((d) => d >= 0 && d < 7),
+      from: t(r.from), to: t(r.to), mode: r.mode === "only" ? "only" : "block", name: clip(r.name || "", 60),
+    }));
+  }
+  return [...new Set(v.slice(0, 2000).map((x) => clip(x, 200)).filter(Boolean))];
+}
 /** Keys the device itself may never change. */
 const ADMIN_ONLY = ["local_admin", "local_pin"];
 
@@ -147,6 +185,11 @@ export class Hub extends DurableObject {
       );
       CREATE INDEX IF NOT EXISTS locations_dev ON locations(device_id, at);
       CREATE TABLE IF NOT EXISTS icons (pkg TEXT PRIMARY KEY, at INTEGER);
+      CREATE TABLE IF NOT EXISTS dns_stats (
+        device_id TEXT NOT NULL, pkg TEXT NOT NULL, domain TEXT NOT NULL,
+        n INTEGER DEFAULT 0, blocked INTEGER DEFAULT 0, last INTEGER,
+        PRIMARY KEY (device_id, pkg, domain)
+      );
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
       CREATE TABLE IF NOT EXISTS login_fail (key TEXT PRIMARY KEY, count INTEGER, since INTEGER);
     `);
@@ -348,6 +391,19 @@ export class Hub extends DurableObject {
       }
     }
 
+    // Which domains each app asked for (from the firewall).
+    if (Array.isArray(body.dns)) {
+      for (const e of body.dns.slice(0, 600)) {
+        if (!e || !e.domain) continue;
+        this.sql.exec(
+          `INSERT INTO dns_stats(device_id,pkg,domain,n,blocked,last) VALUES(?,?,?,?,?,?)
+           ON CONFLICT(device_id,pkg,domain) DO UPDATE SET n=n+excluded.n, blocked=excluded.blocked, last=excluded.last`,
+          d.id, clip(e.pkg || "?", 200), clip(e.domain, 253), e.n | 0, e.blocked ? 1 : 0, now
+        );
+      }
+      this.sql.exec("DELETE FROM dns_stats WHERE device_id=? AND last < ?", d.id, now - 14 * 86400 * 1000);
+    }
+
     // Changes made on the device's own management screen (only when the admin allowed it).
     if (Array.isArray(body.localChanges) && body.localChanges.length) {
       const pol = { ...DEFAULT_POLICY, ...JSON.parse(d.policy) };
@@ -477,6 +533,10 @@ export class Hub extends DurableObject {
     return { ok: true };
   }
 
+  dnsStats(id) {
+    return { rows: this.all("SELECT pkg, domain, n, blocked, last FROM dns_stats WHERE device_id=? ORDER BY last DESC LIMIT 3000", id) };
+  }
+
   // ---------- admin API ----------
 
   listDevices() {
@@ -551,7 +611,9 @@ export class Hub extends DurableObject {
     const p = { ...DEFAULT_POLICY, ...JSON.parse(d.policy) };
     for (const k of Object.keys(DEFAULT_POLICY)) {
       if (!(k in patch)) continue;
-      p[k] = POLICY_STRINGS.includes(k) ? (clip(patch[k], 500) || "").trim() : !!patch[k];
+      if (POLICY_LISTS.includes(k)) p[k] = cleanList(k, patch[k]);
+      else if (POLICY_STRINGS.includes(k)) p[k] = (clip(patch[k], k === "dns_block" ? 20000 : 500) || "").trim();
+      else p[k] = !!patch[k];
     }
     this.sql.exec("UPDATE devices SET policy=? WHERE id=?", JSON.stringify(p), id);
     if (!fromDevice) this.poke(id);
@@ -588,7 +650,7 @@ export class Hub extends DurableObject {
   }
 
   addCommand(id, type, args) {
-    if (!["lock", "wake", "reboot", "message", "release", "refresh", "install", "uninstall", "launch", "clear_data", "locate", "add_wifi", "remove_wifi", "lock_local"].includes(type)) return { error: "bad command" };
+    if (!["lock", "wake", "reboot", "message", "release", "refresh", "install", "uninstall", "launch", "clear_data", "locate", "add_wifi", "remove_wifi", "lock_local", "volume", "ring", "say", "open_url", "wifi_on", "wifi_off", "bt_on", "bt_off", "brightness", "screen_timeout", "timezone"].includes(type)) return { error: "bad command" };
     if (type === "install") {
       const f = this.one("SELECT * FROM library WHERE id=?", String(args && args.file));
       if (!f) return { error: "הקובץ לא נמצא" };
@@ -612,6 +674,8 @@ export class Hub extends DurableObject {
   deleteDevice(id) {
     this.sql.exec("DELETE FROM apps WHERE device_id=?", id);
     this.sql.exec("DELETE FROM commands WHERE device_id=?", id);
+    this.sql.exec("DELETE FROM dns_stats WHERE device_id=?", id);
+    this.sql.exec("DELETE FROM locations WHERE device_id=?", id);
     this.sql.exec("DELETE FROM devices WHERE id=?", id);
     return { ok: true };
   }

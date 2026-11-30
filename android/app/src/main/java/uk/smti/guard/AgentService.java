@@ -48,6 +48,16 @@ public class AgentService extends Service {
         }
     };
 
+    /** Time rules are checked every minute. */
+    private final Runnable minute = new Runnable() {
+        @Override
+        public void run() {
+            Owner.scheduleTick(AgentService.this);
+            handler.removeCallbacks(this);
+            handler.postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000 + 500);
+        }
+    };
+
     private final BroadcastReceiver packages = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent intent) {
@@ -124,6 +134,7 @@ public class AgentService extends Service {
             afterPolicy();
         });
         handler.post(loop);
+        handler.postDelayed(minute, 5000);
     }
 
     private Notification note() {
@@ -261,6 +272,7 @@ public class AgentService extends Service {
         JSONArray local = Prefs.takeLocal(this);
         if (local.length() > 0) b.put("localChanges", local);
         b.put("info", DeviceInfo.info(this));
+        if (FirewallVpn.isRunning()) b.put("dns", FirewallVpn.takeStats());
         Location loc = lastLoc;
         if (loc != null && loc != sentLoc) b.put("location", DeviceInfo.toJson(loc));
 
@@ -356,6 +368,35 @@ public class AgentService extends Service {
                 case "lock":
                     dpm.lockNow();
                     out = "המסך כובה. להדלקה: \"הדלקת מסך\"";
+                    break;
+                case "volume":
+                    out = Controls.volume(this, args.optInt("level", 50), args.optBoolean("mute", false));
+                    break;
+                case "ring":
+                    out = Controls.ring(this, args.optInt("seconds", 15));
+                    break;
+                case "say":
+                    out = Controls.say(this, args.optString("text"));
+                    break;
+                case "open_url":
+                    out = Controls.openUrl(this, args.optString("url"));
+                    break;
+                case "wifi_on":
+                case "wifi_off":
+                    out = Controls.wifi(this, type.equals("wifi_on"));
+                    break;
+                case "bt_on":
+                case "bt_off":
+                    out = Controls.bluetooth(this, type.equals("bt_on"));
+                    break;
+                case "brightness":
+                    out = Controls.brightness(this, args.optInt("level", 70));
+                    break;
+                case "screen_timeout":
+                    out = Controls.screenTimeout(this, args.optInt("seconds", 60));
+                    break;
+                case "timezone":
+                    out = Controls.timezone(this, args.optString("tz", "Asia/Jerusalem"));
                     break;
                 case "lock_local":
                     sendBroadcast(new Intent(ManageActivity.ACTION_CLOSE).setPackage(getPackageName()));

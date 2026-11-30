@@ -277,6 +277,7 @@ export default {
           return d ? json(d) : json({ error: "not found" }, 404);
         }
         if (!action && method === "DELETE") return json(await h.deleteDevice(id));
+        if (action === "dns" && method === "GET") return json(await h.dnsStats(id));
         if (method === "POST") {
           const b = await body(req);
           if (action === "approve") return json(await h.approve(id));
