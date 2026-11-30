@@ -449,7 +449,8 @@ function appPicker(id, selected, extraAll) {
   if (extraAll) html += '<label class="app" style="cursor:pointer"><input type="checkbox" value="*"' + (selected.indexOf("*") >= 0 ? " checked" : "") + '><b class="grow">כל האפליקציות עם אייקון</b></label>';
   var basic = {};
   userApps().forEach(function (a) { basic[a.pkg] = 1; });
-  html += userApps(true).map(function (a) {
+  var list = userApps(true).slice().sort(function (x, y) { return (selected.indexOf(y.pkg) >= 0) - (selected.indexOf(x.pkg) >= 0); });
+  html += list.map(function (a) {
     var extra = !basic[a.pkg] && selected.indexOf(a.pkg) < 0;
     return '<label class="app" data-name="' + h((a.label || "") + " " + a.pkg).toLowerCase() + '"' + (extra ? ' data-sys="1" style="display:none;cursor:pointer"' : ' style="cursor:pointer"') + '><input type="checkbox" value="' + h(a.pkg) + '"' + (selected.indexOf(a.pkg) >= 0 ? " checked" : "") + ">" +
       ico(a.pkg, a.label) + '<div class="grow" style="min-width:0"><div class="name">' + h(a.label || a.pkg) + stateTags(a) + '</div><div class="pkg">' + h(a.pkg) + "</div></div></label>";
