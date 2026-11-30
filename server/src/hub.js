@@ -54,8 +54,11 @@ export const DEFAULT_POLICY = {
   app_rules: [], // [{pkg, mode: "block"|"only", domains: "a.com, b.com"}]
   dns_upstream: "1.1.1.1",
   dns_log: true, // send which domains each app uses
-  // apps that cannot be removed, stopped or cleared
-  protect_apps: [],
+  // per-app protection
+  protect_apps: [], // old combined list (still honoured)
+  no_uninstall_apps: [], // cannot be uninstalled
+  no_control_apps: [], // cannot be force-stopped or have data cleared (Android 11+)
+  no_disable_apps: [], // turned back on if someone disables them
   // kiosk
   kiosk_apps: [],
   kiosk_home: false,
@@ -72,7 +75,7 @@ export const DEFAULT_POLICY = {
 };
 
 const POLICY_STRINGS = ["kiosk_pkg", "wifi_allowed", "vpn_pkg", "private_dns", "proxy", "local_pin", "net_mode", "dns_block", "dns_upstream"];
-const POLICY_LISTS = ["net_apps", "protect_apps", "kiosk_apps", "app_rules", "schedules"];
+const POLICY_LISTS = ["net_apps", "protect_apps", "no_uninstall_apps", "no_control_apps", "no_disable_apps", "kiosk_apps", "app_rules", "schedules"];
 
 function cleanList(k, v) {
   if (!Array.isArray(v)) return [];

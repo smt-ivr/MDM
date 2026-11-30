@@ -65,8 +65,11 @@ public class AgentService extends Service {
             if (Intent.ACTION_PACKAGE_ADDED.equals(intent.getAction()) && pkg != null) {
                 handler.post(() -> Owner.onPackageAdded(AgentService.this, pkg));
             }
+            if (Intent.ACTION_PACKAGE_CHANGED.equals(intent.getAction()) && pkg != null) {
+                handler.post(() -> Owner.onPackageChanged(AgentService.this, pkg));
+            }
             handler.removeCallbacks(loop);
-            handler.postDelayed(loop, 3000);
+            handler.postDelayed(loop, 1500);
         }
     };
 
@@ -118,6 +121,7 @@ public class AgentService extends Service {
         f.addAction(Intent.ACTION_PACKAGE_ADDED);
         f.addAction(Intent.ACTION_PACKAGE_REMOVED);
         f.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        f.addAction(Intent.ACTION_PACKAGE_CHANGED);
         f.addDataScheme("package");
         registerReceiver(packages, f);
 

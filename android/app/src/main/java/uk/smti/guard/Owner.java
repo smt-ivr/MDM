@@ -287,28 +287,58 @@ public final class Owner {
         return r.length() == 0 ? "כבר פעילה" : r.toString().trim();
     }
 
+    static java.util.List<String> union(JSONObject p, String a, String b) {
+        java.util.List<String> out = list(p, a);
+        for (String x : list(p, b)) if (!out.contains(x)) out.add(x);
+        return out;
+    }
+
     static void applyProtected(Context c, DevicePolicyManager dpm, ComponentName admin, JSONObject p) {
-        java.util.List<String> apps = list(p, "protect_apps");
-        Set<String> prev = new HashSet<>(java.util.Arrays.asList((Prefs.get(c, "protected") == null ? "" : Prefs.get(c, "protected")).split(",")));
-        for (String pkg : apps) {
+        // No uninstall
+        java.util.List<String> noUninstall = union(p, "no_uninstall_apps", "protect_apps");
+        String prevS = Prefs.get(c, "protected");
+        Set<String> prev = new HashSet<>(java.util.Arrays.asList((prevS == null ? "" : prevS).split(",")));
+        for (String pkg : noUninstall) {
             try {
                 dpm.setUninstallBlocked(admin, pkg, true);
             } catch (Exception ignored) {
             }
         }
         for (String pkg : prev) {
-            if (pkg.isEmpty() || apps.contains(pkg) || pkg.equals(c.getPackageName())) continue;
+            if (pkg.isEmpty() || noUninstall.contains(pkg) || pkg.equals(c.getPackageName())) continue;
             try {
                 dpm.setUninstallBlocked(admin, pkg, false);
             } catch (Exception ignored) {
             }
         }
+        Prefs.put(c, "protected", String.join(",", noUninstall));
+
+        // No force stop / clear data
         if (Build.VERSION.SDK_INT >= 30) {
-            java.util.List<String> noControl = new java.util.ArrayList<>(apps);
-            noControl.add(c.getPackageName()); // the agent itself can never be stopped or cleared
+            java.util.List<String> noControl = union(p, "no_control_apps", "protect_apps");
+            if (!noControl.contains(c.getPackageName())) noControl.add(c.getPackageName()); // the agent itself, always
             dpm.setUserControlDisabledPackages(admin, noControl);
         }
-        Prefs.put(c, "protected", String.join(",", apps));
+
+        // No disabling: turn them back on
+        for (String pkg : union(p, "no_disable_apps", "protect_apps")) keepEnabled(c, dpm, admin, pkg);
+    }
+
+    static void keepEnabled(Context c, DevicePolicyManager dpm, ComponentName admin, String pkg) {
+        try {
+            android.content.pm.ApplicationInfo ai = c.getPackageManager().getApplicationInfo(pkg, android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS | android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES);
+            if (!ai.enabled) dpm.enableSystemApp(admin, pkg);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** An app changed state (for example someone disabled it). */
+    public static void onPackageChanged(Context c, String pkg) {
+        JSONObject p = Prefs.policy(c);
+        if (p == null || !isOwner(c)) return;
+        if (union(p, "no_disable_apps", "protect_apps").contains(pkg)) {
+            keepEnabled(c, c.getSystemService(DevicePolicyManager.class), AdminReceiver.component(c), pkg);
+        }
     }
 
     /** Called every minute: time rules change with the clock. */
