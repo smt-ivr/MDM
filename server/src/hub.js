@@ -68,6 +68,7 @@ export const DEFAULT_POLICY = {
   kiosk_power: true,
   // time rules: [{pkgs: ["*"] or [...], days: [0..6], from: "22:00", to: "07:00", mode: "block"|"only"}]
   schedules: [],
+  agent_always: true, // the agent runs all the time (instant changes); off = wakes every 15 minutes, nothing stays running
   // managing from the device itself
   local_admin: false, // a management screen inside the app, behind a PIN
   local_pin: "",

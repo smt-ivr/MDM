@@ -42,6 +42,12 @@ public class AgentService extends Service {
         public void run() {
             syncNow();
             handler.removeCallbacks(this);
+            if (!always() && !quickNext) {
+                // Light mode: one sync and done; the 15-minute alarm wakes us again.
+                if (live != null) live.stop();
+                handler.postDelayed(() -> stopSelf(), 3000);
+                return;
+            }
             long d = quickNext ? 2000 : interval;
             quickNext = false;
             handler.postDelayed(this, d);
@@ -141,6 +147,12 @@ public class AgentService extends Service {
         handler.postDelayed(minute, 5000);
     }
 
+    /** The admin chose whether the agent stays running (default) or only wakes up now and then. */
+    private boolean always() {
+        JSONObject p = Prefs.policy(this);
+        return p == null || p.optBoolean("agent_always", true) || !"active".equals(Prefs.get(this, "status"));
+    }
+
     private Notification note() {
         return new Notification.Builder(this, App.CH_AGENT)
                 .setSmallIcon(R.drawable.ic_notify)
@@ -232,7 +244,7 @@ public class AgentService extends Service {
             sync();
             Prefs.putLong(this, "last_sync", System.currentTimeMillis());
             Prefs.put(this, "last_error", null);
-            if (live != null) live.ensure();
+            if (live != null && always()) live.ensure();
         } catch (Net.HttpError e) {
             if (e.code == 401) Prefs.put(this, "token", null); // removed from the panel: register again
             Prefs.put(this, "last_error", e.getMessage());
