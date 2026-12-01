@@ -83,22 +83,28 @@ th{color:var(--muted);font-weight:500;font-size:13px}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#1b1f24;color:#fff;padding:10px 18px;border-radius:10px;opacity:0;transition:.2s;pointer-events:none;z-index:20;max-width:90vw}
 #toast.show{opacity:1}
 .empty{padding:26px;text-align:center;color:var(--muted)}
-.loginwrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:
-  radial-gradient(1200px 500px at 50% -10%, color-mix(in srgb, var(--blue) 18%, transparent), transparent)}
-.logincard{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:32px 26px;box-shadow:0 20px 50px -24px rgba(0,0,0,.35);text-align:center}
-.loginlogo{width:72px;height:72px;margin:0 auto 14px;border-radius:18px;background:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px -8px rgba(31,78,121,.5);font-weight:800;color:var(--blue)}
-.loginlogo img{width:52px;height:52px;object-fit:contain}
-.loginbrand{margin:0;font-size:24px;color:var(--text)}
-.logindev{color:var(--muted);font-size:13px;margin:2px 0 22px}
-.gbtn{display:flex;justify-content:center;min-height:44px;margin-bottom:4px}
-.loginbtn{width:100%;margin-top:14px;height:48px;font-size:17px;border-radius:11px}
-.logincard input{text-align:center;height:46px;border-radius:11px}
-.orline{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px;margin:18px 0}
+:root{--navy:#1e293b;--navy2:#0f172a}
+.loginwrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--bg)}
+.logincard{width:100%;max-width:400px;background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden;box-shadow:0 24px 60px -28px rgba(15,23,42,.5)}
+.loginhead{background:var(--navy);background-image:linear-gradient(160deg,var(--navy),var(--navy2));padding:22px 24px;display:flex;align-items:center;gap:14px}
+.loginhead img{width:46px;height:46px;border-radius:11px;background:#fff;padding:4px;object-fit:contain}
+.lh-title{color:#fff;font-size:21px;font-weight:800}
+.lh-sub{color:#93a4bb;font-size:13px}
+.loginbody{padding:24px}
+.gbtn{display:flex;justify-content:center;min-height:44px}
+.orline{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px;margin:16px 0}
 .orline:before,.orline:after{content:"";flex:1;height:1px;background:var(--line)}
-.logtabs{display:flex;gap:6px;margin-bottom:14px}
-.logtabs button{flex:1;padding:9px;border:1px solid var(--line);background:var(--bg);border-radius:10px;font:inherit;color:var(--muted);cursor:pointer}
-.logtabs button.on{background:var(--blue);border-color:var(--blue);color:#fff}
-@media (prefers-color-scheme:dark){.logtabs button.on{color:#0d1117}}
+.flab{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:0 2px 6px}
+.field2{position:relative;margin-bottom:14px}
+.field2 .fi{position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--muted);display:flex;pointer-events:none}
+.field2 input{width:100%;height:48px;border:1px solid var(--line);border-radius:11px;background:var(--bg);color:var(--text);font:inherit;padding:0 40px 0 14px}
+.field2 input:focus{outline:none;border-color:var(--navy);box-shadow:0 0 0 3px color-mix(in srgb,var(--navy) 15%,transparent)}
+.loginbtn{width:100%;margin-top:4px;height:50px;font-size:17px;border-radius:11px;background:var(--navy);border-color:var(--navy);color:#fff}
+.loginbtn:hover{background:var(--navy2)}
+.logtabs{display:flex;gap:4px;margin-bottom:16px;background:var(--bg);padding:4px;border-radius:11px}
+.logtabs button{flex:1;padding:9px;border:0;background:transparent;border-radius:8px;font:inherit;color:var(--muted);cursor:pointer}
+.logtabs button.on{background:var(--card);color:var(--navy);font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+@media (prefers-color-scheme:dark){.loginhead img{background:#fff}.logtabs button.on{color:var(--blue)}}
 .acc{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
 .enroll{font-family:ui-monospace,Consolas,monospace;background:var(--chip);padding:2px 8px;border-radius:6px;letter-spacing:1px}
 .msg{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:8px}
@@ -135,6 +141,7 @@ select{padding:9px 11px;border:1px solid var(--line);border-radius:9px;backgroun
 <script>
 "use strict";
 var API = "/mdm/api/admin";
+var IC = { mail: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>', lock: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>', key: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.2-8.2M17 5l2 2M15 7l2 2"/></svg>' };
 var S = { view: "devices", device: null, tab: "apps", filter: "visible", q: "", data: null };
 
 function ico(pkg, label) {
@@ -182,11 +189,11 @@ async function renderLogin() {
   var brand = opt.brand_name || "SMT MDM";
   $("app").innerHTML =
     '<div class="loginwrap"><div class="logincard">' +
-    '<div class="loginlogo"><img src="/mdm/logo.png" alt="" onerror="this.parentNode.textContent=\'SMT\'"></div>' +
-    '<h1 class="loginbrand">' + h(brand) + '</h1><div class="logindev">' + h(opt.brand_dev || "") + '</div>' +
-    (opt.google_client_id ? '<div id="gbtn" class="gbtn"></div><div class="orline"><span>או בעזרת מייל</span></div>' : "") +
+    '<div class="loginhead"><img src="/mdm/logo.png" alt="" onerror="this.style.display=\'none\'"><div><div class="lh-title">' + h(brand) + '</div><div class="lh-sub">' + h(opt.brand_dev || "ניהול מכשירים") + '</div></div></div>' +
+    '<div class="loginbody">' +
+    (opt.google_client_id ? '<div id="gbtn" class="gbtn"></div><div class="orline"><span>או</span></div>' : "") +
     '<div id="loginbox"></div>' +
-    '</div></div>';
+    '</div></div></div>';
   renderPasswordLogin(opt);
   if (opt.google_client_id) loadGoogle(opt.google_client_id);
 }
@@ -194,10 +201,15 @@ function loginTabs(mode, opt) {
   if (!opt.email_enabled) return "";
   return '<div class="logtabs"><button class="' + (mode === "pw" ? "on" : "") + '" id="tabpw">סיסמה</button><button class="' + (mode === "em" ? "on" : "") + '" id="tabem">קוד למייל</button></div>';
 }
+function field2(icon, inner) {
+  return '<div class="field2"><span class="fi">' + icon + "</span>" + inner + "</div>";
+}
 function renderPasswordLogin(opt) {
   $("loginbox").innerHTML = loginTabs("pw", opt) +
-    '<form id="lf" autocomplete="on"><input type="email" id="lemail" placeholder="כתובת מייל" autocomplete="username">' +
-    '<input type="password" id="pw" placeholder="סיסמה" autocomplete="current-password" style="margin-top:10px">' +
+    '<form id="lf" autocomplete="on"><label class="flab">כתובת מייל</label>' +
+    field2(IC.mail, '<input type="email" id="lemail" placeholder="name@example.com" autocomplete="username">') +
+    '<label class="flab">סיסמה</label>' +
+    field2(IC.lock, '<input type="password" id="pw" placeholder="הסיסמה שלך" autocomplete="current-password">') +
     '<button class="b p loginbtn">כניסה</button></form>';
   if (opt.email_enabled) {
     $("tabpw").onclick = function () { renderPasswordLogin(opt); };
@@ -211,8 +223,8 @@ function renderPasswordLogin(opt) {
 }
 function renderEmailLogin(opt) {
   $("loginbox").innerHTML = loginTabs("em", opt) +
-    '<form id="ef"><input type="email" id="eemail" placeholder="כתובת מייל" autocomplete="username"><button class="b loginbtn">שלח קוד</button></form>' +
-    '<div id="codebox"></div>';
+    '<form id="ef"><label class="flab">כתובת מייל</label>' + field2(IC.mail, '<input type="email" id="eemail" placeholder="name@example.com" autocomplete="username">') +
+    '<button class="b loginbtn">שלח קוד</button></form><div id="codebox"></div>';
   $("tabpw").onclick = function () { renderPasswordLogin(opt); };
   $("tabem").onclick = function () { renderEmailLogin(opt); };
   $("ef").onsubmit = async function (e) {
@@ -475,13 +487,19 @@ function tabApps() {
   var html = (d.status !== "active" ? '<div class="muted" style="margin-bottom:8px">החסימות יופעלו אחרי שתאשר את המכשיר.</div>' : "") +
     '<input type="search" id="q" placeholder="חיפוש אפליקציה" value="' + h(S.q) + '">' +
     '<div class="filters">' + f.map(function (x) { return '<button data-f="' + x[0] + '" class="' + (S.filter === x[0] ? "on" : "") + '">' + x[1] + " (" + counts[x[0]] + ")</button>"; }).join("") + "</div>" +
-    '<div class="row" style="margin-bottom:6px"><span class="muted grow">שינוי מגיע למכשיר תוך דקה בערך.</span>' +
+    '<div class="row" style="margin-bottom:6px"><span class="muted grow">שינוי מגיע למכשיר מיד.</span>' +
+    (d.snapshot_at ? '<button class="b" id="undoApps">↩ בטל פעולה אחרונה</button>' : "") +
     '<button class="b" id="allowAll">אפשר את כל המוצגות</button><button class="b r" id="blockAll">חסום את כל המוצגות</button></div><div id="applist"></div>';
   $("tabbody").innerHTML = html;
   $("q").oninput = function () { S.q = this.value; drawApps(); };
   document.querySelectorAll("[data-f]").forEach(function (b) { b.onclick = function () { S.filter = b.dataset.f; tabApps(); }; });
-  $("allowAll").onclick = function () { bulk("allowed"); };
-  $("blockAll").onclick = function () { if (confirm("לחסום את כל האפליקציות המוצגות?")) bulk("blocked"); };
+  var fname = { visible: "עם אייקון", pending: "ממתינות", blocked: "חסומות", all: "כל האפליקציות כולל מערכת" }[S.filter] || "";
+  $("allowAll").onclick = function () { if (confirm("לאפשר את כל האפליקציות ב\"" + fname + "\" (" + shownApps().length + ")? אפשר לבטל אחר כך.")) bulk("allowed"); };
+  $("blockAll").onclick = function () { if (confirm("לחסום את כל האפליקציות ב\"" + fname + "\" (" + shownApps().length + ")?")) bulk("blocked"); };
+  if ($("undoApps")) $("undoApps").onclick = async function () {
+    if (!confirm("לשחזר את מצב האפליקציות לפני הפעולה הקבוצתית האחרונה?")) return;
+    await api("/devices/" + S.device + "/undo_apps", { body: {} }); toast("שוחזר"); renderDevice();
+  };
   drawApps();
 }
 function shownApps() {
@@ -524,8 +542,8 @@ function drawApps() {
 async function bulk(state) {
   var pkgs = shownApps().map(function (a) { return a.pkg; });
   if (!pkgs.length) return;
-  await api("/devices/" + S.device + "/apps", { body: { pkgs: pkgs, state: state } });
-  toast("עודכן");
+  await api("/devices/" + S.device + "/apps", { body: { pkgs: pkgs, state: state, bulk: true } });
+  toast("עודכן (אפשר לבטל)");
   renderDevice();
 }
 

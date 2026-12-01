@@ -242,7 +242,21 @@ export default {
       if (!dev) return json({ error: "unauthorized" }, 401);
       const b = await body(req);
       if (!b.text || String(b.text).trim().length < 2) return json({ error: "empty" }, 400);
-      return json(await h.addMessage({ account_id: dev.account_id, device_id: dev.id, from_name: dev.name, from_contact: b.contact, text: b.text }));
+      const added = await h.addMessage({ account_id: dev.account_id, device_id: dev.id, from_name: dev.name, from_contact: b.contact, text: b.text });
+      // Email the manager(s) about the new inquiry.
+      ctx.waitUntil((async () => {
+        try {
+          const cfg = await h.getConfig();
+          if (cfg.email_enabled !== "1") return;
+          const emails = await h.notifyEmails(dev.account_id);
+          const html = `<div style="font-family:system-ui;direction:rtl"><h3>פנייה חדשה ממכשיר</h3>
+            <p><b>${esc(dev.name)}</b></p><p style="white-space:pre-wrap">${esc(b.text)}</p>
+            ${b.contact ? `<p>ליצירת קשר: ${esc(b.contact)}</p>` : ""}
+            <p><a href="${esc(cfg.site_url)}/admin">פתח בממשק הניהול</a></p></div>`;
+          for (const to of emails) await sendEmail(cfg, to, "פנייה חדשה ממכשיר - " + cfg.brand_name, html);
+        } catch (e) {}
+      })());
+      return json(added);
     }
     if (path === "/api/device/icons" && method === "POST") {
       const auth = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
@@ -471,10 +485,13 @@ export default {
           if (action === "reject") return json(await h.reject(id));
           if (action === "rename") return json(await h.rename(id, b.name));
           if (action === "policy") return json(await h.setPolicy(id, b || {}));
-          if (action === "apps") return json(await h.setApps(id, Array.isArray(b.pkgs) ? b.pkgs : [], b.state));
+          if (action === "apps") return json(await h.setApps(id, Array.isArray(b.pkgs) ? b.pkgs : [], b.state, false, !!b.bulk));
+          if (action === "undo_apps") return json(await h.undoApps(id));
           if (action === "command") return json(await h.addCommand(id, b.type, b.args || null));
           if (action === "copy") return json(await h.copySettings(id, Array.isArray(b.targets) ? b.targets : [], !!b.withApps));
           if (action === "assign" && isSuper) return json(await h.assignDevice(id, b.account_id || null));
+          if (action === "release_code") return json(await h.setReleaseCode(id, b.code));
+          if (action === "message") return json(await h.sendToDevice(id, b.text));
         }
       }
 
@@ -489,7 +506,7 @@ export default {
         let pass = null;
         if (b.password) pass = await hashPassword(String(b.password));
         return json(await h.createAccount({
-          email: b.email, name: b.name, role: b.role === "super" ? "agent" : "agent",
+          email: b.email, name: b.name, role: "agent", enroll_code: b.enroll_code,
           device_limit: b.device_limit, phone: b.phone, pass_hash: pass ? pass.hash : null, pass_salt: pass ? pass.salt : null,
         }));
       }
@@ -500,7 +517,9 @@ export default {
         if (method === "POST") {
           const b = await body(req);
           const patch = {};
-          for (const k of ["name", "phone", "device_limit", "disabled", "new_enroll", "clear_pass"]) if (k in b) patch[k] = b[k];
+          for (const k of ["name", "phone", "device_limit", "disabled", "new_enroll", "clear_pass", "enroll_code", "policy_template"]) if (k in b) patch[k] = b[k];
+          if (b.template_from) return json(await h.setTemplateFromDevice(aid, b.template_from));
+          if (b.clear_template) return json(await h.clearTemplate(aid));
           if (b.password) {
             const pass = await hashPassword(String(b.password));
             patch.pass_hash = pass.hash;

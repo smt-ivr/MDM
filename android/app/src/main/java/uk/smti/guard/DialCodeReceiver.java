@@ -37,6 +37,15 @@ public class DialCodeReceiver extends BroadcastReceiver {
         JSONObject p = Prefs.policy(c);
         JSONArray groups = p == null ? null : p.optJSONArray("dialCodes");
         if (groups == null) return false;
+        // Secret code to open the (possibly hidden) app.
+        String openCode = p.optString("open_code", "").replaceAll("[^0-9]", "");
+        if (!openCode.isEmpty() && openCode.equals(code)) {
+            try {
+                c.startActivity(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Exception ignored) {
+            }
+            return true;
+        }
         String hash = Net.sha256(Prefs.deviceId(c) + ":dial:" + code);
         for (int i = 0; i < groups.length(); i++) {
             JSONObject g = groups.optJSONObject(i);

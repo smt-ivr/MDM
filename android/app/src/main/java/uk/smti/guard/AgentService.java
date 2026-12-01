@@ -178,12 +178,15 @@ public class AgentService extends Service {
     }
 
     private Notification note() {
-        return new Notification.Builder(this, App.CH_AGENT)
+        JSONObject p = Prefs.policy(this);
+        boolean hide = p != null && p.optBoolean("hide_notice", false);
+        Notification.Builder b = new Notification.Builder(this, hide ? App.CH_SILENT : App.CH_AGENT)
                 .setSmallIcon(R.drawable.ic_notify)
-                .setContentTitle("המכשיר מנוהל")
                 .setOngoing(true)
-                .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
-                .build();
+                .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
+        if (!hide) b.setContentTitle("המכשיר מנוהל");
+        else b.setContentTitle("").setGroup("smt_silent").setGroupSummary(false);
+        return b.build();
     }
 
     /** Foreground with the location type only once the location permission is there (otherwise Android refuses). */

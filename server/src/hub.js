@@ -70,6 +70,11 @@ export const DEFAULT_POLICY = {
   schedules: [],
   // dial codes: [{name, pkgs, off: "1234", on: "5678"}] typed as *#*#code#*#* in the phone app
   dial_codes: [],
+  hide_icon: false, // hide the app's launcher icon
+  open_code: "", // a secret code typed in the dialer (*#*#code#*#*) opens the hidden app
+  hide_notice: false, // hide the app's ongoing notification as much as the system allows
+  allow_contact: true, // the device user may send inquiries from the app
+  admin_reply: "", // a message shown to the device user (set from the panel)
   remote_screen: false, // the admin may view and control the screen (needs the accessibility service on the device)
   remote_camera: false, // the admin may view the camera
   remote_notice: false, // show a notice on the device while its screen is watched
@@ -80,7 +85,7 @@ export const DEFAULT_POLICY = {
   block_location_config: false, // turning location off
 };
 
-const POLICY_STRINGS = ["kiosk_pkg", "wifi_allowed", "vpn_pkg", "private_dns", "proxy", "local_pin", "net_mode", "dns_block", "dns_upstream"];
+const POLICY_STRINGS = ["kiosk_pkg", "wifi_allowed", "vpn_pkg", "private_dns", "proxy", "local_pin", "net_mode", "dns_block", "dns_upstream", "open_code", "admin_reply"];
 const POLICY_LISTS = ["dial_codes", "net_apps", "protect_apps", "no_uninstall_apps", "no_control_apps", "no_disable_apps", "kiosk_apps", "app_rules", "schedules"];
 
 function cleanList(k, v) {
@@ -127,11 +132,12 @@ function releaseCode() {
   return String(a[0] % 10000).padStart(4, "0") + String(a[1] % 10000).padStart(4, "0");
 }
 
-/** A short, readable enrollment code (no confusable characters). */
+/** A short numeric enrollment code (easy to type on a device). */
 function randomCode() {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const a = crypto.getRandomValues(new Uint8Array(8));
-  return [...a].map((b) => chars[b % chars.length]).join("");
+  return String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+}
+function cleanEnroll(v) {
+  return String(v || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16);
 }
 
 // Config (Google login, Resend email, branding). Stored in settings as cfg:*.
@@ -266,6 +272,11 @@ export class Hub extends DurableObject {
     for (const col of ["account_id TEXT"]) {
       try {
         this.sql.exec("ALTER TABLE devices ADD COLUMN " + col);
+      } catch {}
+    }
+    for (const col of ["policy_template TEXT"]) {
+      try {
+        this.sql.exec("ALTER TABLE accounts ADD COLUMN " + col);
       } catch {
         // already there
       }
@@ -384,12 +395,25 @@ export class Hub extends DurableObject {
     return this.account(id);
   }
 
+  /** Keeps only valid policy keys from a template object. */
+  cleanTemplate(obj) {
+    const out = {};
+    for (const k of Object.keys(DEFAULT_POLICY)) {
+      if (!(k in obj)) continue;
+      if (POLICY_LISTS.includes(k)) out[k] = cleanList(k, obj[k]);
+      else if (POLICY_STRINGS.includes(k)) out[k] = (clip(obj[k], 500) || "").trim();
+      else out[k] = !!obj[k];
+    }
+    return out;
+  }
+
   listAccounts() {
     const rows = this.all("SELECT * FROM accounts ORDER BY role='super' DESC, name COLLATE NOCASE");
     return rows.map((a) => ({
       id: a.id, email: a.email, name: a.name, role: a.role, device_limit: a.device_limit,
       enroll_code: a.enroll_code, phone: a.phone, disabled: !!a.disabled, created_at: a.created_at, last_login: a.last_login,
       has_pass: !!a.pass_hash,
+      has_template: !!a.policy_template,
       devices: this.one("SELECT COUNT(*) AS n FROM devices WHERE account_id=?", a.id).n,
       active_devices: this.one("SELECT COUNT(*) AS n FROM devices WHERE account_id=? AND status='active'", a.id).n,
     }));
@@ -399,7 +423,12 @@ export class Hub extends DurableObject {
     const email = String(f.email || "").trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) return { error: "מייל לא תקין" };
     if (this.accountByEmail(email)) return { error: "כבר קיים חשבון עם המייל הזה" };
-    const a = this.createAccountRow({ ...f, email });
+    let code = cleanEnroll(f.enroll_code);
+    if (code) {
+      if (code.length < 4) return { error: "קוד שיוך קצר מדי (לפחות 4)" };
+      if (this.one("SELECT id FROM accounts WHERE enroll_code=?", code)) return { error: "קוד השיוך כבר בשימוש" };
+    }
+    const a = this.createAccountRow({ ...f, email, enroll_code: code || undefined });
     return { ok: true, id: a.id, enroll_code: a.enroll_code };
   }
 
@@ -411,6 +440,21 @@ export class Hub extends DurableObject {
     if ("device_limit" in patch) this.sql.exec("UPDATE accounts SET device_limit=? WHERE id=?", Math.max(0, patch.device_limit | 0), id);
     if ("disabled" in patch && a.role !== "super") this.sql.exec("UPDATE accounts SET disabled=? WHERE id=?", patch.disabled ? 1 : 0, id);
     if (patch.new_enroll) this.sql.exec("UPDATE accounts SET enroll_code=? WHERE id=?", randomCode(), id);
+    if ("enroll_code" in patch) {
+      const code = cleanEnroll(patch.enroll_code);
+      if (code.length >= 4) {
+        const clash = this.one("SELECT id FROM accounts WHERE enroll_code=? AND id!=?", code, id);
+        if (clash) return { error: "קוד השיוך כבר בשימוש" };
+        this.sql.exec("UPDATE accounts SET enroll_code=? WHERE id=?", code, id);
+      } else if (patch.enroll_code) {
+        return { error: "קוד שיוך קצר מדי (לפחות 4)" };
+      }
+    }
+    if ("policy_template" in patch) {
+      let t = null;
+      if (patch.policy_template) { try { t = JSON.stringify(this.cleanTemplate(patch.policy_template)); } catch {} }
+      this.sql.exec("UPDATE accounts SET policy_template=? WHERE id=?", t, id);
+    }
     if (patch.pass_hash) this.sql.exec("UPDATE accounts SET pass_hash=?, pass_salt=? WHERE id=?", patch.pass_hash, patch.pass_salt, id);
     if (patch.clear_pass) this.sql.exec("UPDATE accounts SET pass_hash=NULL, pass_salt=NULL WHERE id=?", id);
     return { ok: true };
@@ -448,6 +492,29 @@ export class Hub extends DurableObject {
     return !!this.one("SELECT id FROM devices WHERE id=? AND account_id=?", id, acct.id);
   }
 
+  setReleaseCode(id, code) {
+    code = String(code || "").replace(/[^0-9]/g, "").slice(0, 12);
+    if (code.length < 4) return { error: "קוד קצר מדי (לפחות 4 ספרות)" };
+    this.sql.exec("UPDATE devices SET release_code=? WHERE id=?", code, id);
+    this.poke(id);
+    return { ok: true };
+  }
+
+  /** Saves a device's current restrictions as an agent's install template. */
+  setTemplateFromDevice(accountId, deviceId) {
+    const a = this.account(accountId);
+    const d = this.one("SELECT policy FROM devices WHERE id=?", deviceId);
+    if (!a || !d) return { error: "not found" };
+    const t = this.cleanTemplate(JSON.parse(d.policy));
+    this.sql.exec("UPDATE accounts SET policy_template=? WHERE id=?", JSON.stringify(t), accountId);
+    return { ok: true };
+  }
+
+  clearTemplate(accountId) {
+    this.sql.exec("UPDATE accounts SET policy_template=NULL WHERE id=?", accountId);
+    return { ok: true };
+  }
+
   assignDevice(id, accountId) {
     if (accountId && !this.account(accountId)) return { error: "חשבון לא קיים" };
     this.sql.exec("UPDATE devices SET account_id=? WHERE id=?", accountId || null, id);
@@ -483,6 +550,22 @@ export class Hub extends DurableObject {
     return true;
   }
 
+  sendToDevice(id, text) {
+    return this.setPolicy(id, { admin_reply: String(text || "").slice(0, 3000) });
+  }
+
+  // return the owning account + super emails, for notifying on a new message
+  notifyEmails(deviceAccountId) {
+    const out = [];
+    const sup = this.one("SELECT email FROM accounts WHERE role='super' LIMIT 1");
+    if (sup && sup.email) out.push(sup.email);
+    if (deviceAccountId) {
+      const a = this.account(deviceAccountId);
+      if (a && a.email && out.indexOf(a.email) < 0) out.push(a.email);
+    }
+    return out;
+  }
+
   // ---------- contact messages ----------
 
   addMessage(m) {
@@ -508,8 +591,12 @@ export class Hub extends DurableObject {
     const m = this.one("SELECT * FROM messages WHERE id=?", id | 0);
     if (!m) return { error: "not found" };
     if (acct.role !== "super" && m.account_id !== acct.id) return { error: "forbidden" };
-    if (reply != null) this.sql.exec("UPDATE messages SET read=1, reply=?, replied_at=? WHERE id=?", clip(reply, 3000), Date.now(), id | 0);
-    else this.sql.exec("UPDATE messages SET read=1 WHERE id=?", id | 0);
+    if (reply != null) {
+      this.sql.exec("UPDATE messages SET read=1, reply=?, replied_at=? WHERE id=?", clip(reply, 3000), Date.now(), id | 0);
+      if (m.device_id) this.setPolicy(m.device_id, { admin_reply: clip(reply, 3000) });
+    } else {
+      this.sql.exec("UPDATE messages SET read=1 WHERE id=?", id | 0);
+    }
     return { ok: true };
   }
 
@@ -690,11 +777,15 @@ export class Hub extends DurableObject {
     } else {
       const count = this.one("SELECT COUNT(*) AS n FROM devices WHERE status='pending'").n;
       if (count >= 50) return { error: "too many pending devices" };
+      let startPolicy = { ...DEFAULT_POLICY };
+      if (enroll && enroll.policy_template) {
+        try { startPolicy = { ...DEFAULT_POLICY, ...JSON.parse(enroll.policy_template) }; } catch {}
+      }
       this.sql.exec(
         `INSERT INTO devices(id, token_hash, name, model, manufacturer, android, sdk, version_code, version_name, status, policy,
          release_code, created_at, last_seen, ip, account_id) VALUES(?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?)`,
         id, await sha256(token), name, clip(body.model, 60), clip(body.manufacturer, 60), clip(body.android, 20), body.sdk | 0,
-        body.versionCode | 0, clip(body.versionName, 30), JSON.stringify(DEFAULT_POLICY), releaseCode(), now, now, ip, enroll ? enroll.id : null
+        body.versionCode | 0, clip(body.versionName, 30), JSON.stringify(startPolicy), releaseCode(), now, now, ip, enroll ? enroll.id : null
       );
     }
     return { token, status: "pending", name };
@@ -956,6 +1047,8 @@ export class Hub extends DurableObject {
       const acc = this.account(d.account_id);
       d.account = acc ? { id: acc.id, name: acc.name, device_limit: acc.device_limit } : null;
     }
+    d.release_code_val = d.release_code;
+    d.snapshot_at = this.hasSnapshot(id);
     return { device: d, apps, commands, track };
   }
 
@@ -1015,12 +1108,36 @@ export class Hub extends DurableObject {
     return { ok: true, policy: p };
   }
 
-  setApps(id, pkgs, state, fromDevice) {
+  setApps(id, pkgs, state, fromDevice, snapshot) {
     if (!["allowed", "blocked"].includes(state)) return { error: "bad state" };
+    if (snapshot) this.snapshotApps(id);
     for (const pkg of pkgs.slice(0, 2000)) {
       this.sql.exec("UPDATE apps SET state=? WHERE device_id=? AND pkg=?", state, id, String(pkg));
     }
     if (!fromDevice) this.poke(id);
+    return { ok: true };
+  }
+
+  /** Saves every app's current state, so a bulk change can be undone. */
+  snapshotApps(id) {
+    const rows = this.all("SELECT pkg, state FROM apps WHERE device_id=?", id);
+    this.setSetting("snap:" + id, JSON.stringify({ at: Date.now(), apps: rows }));
+  }
+
+  hasSnapshot(id) {
+    const r = this.setting("snap:" + id);
+    if (!r) return null;
+    try { return JSON.parse(r).at; } catch { return null; }
+  }
+
+  undoApps(id) {
+    const r = this.setting("snap:" + id);
+    if (!r) return { error: "אין גיבוי לשחזור" };
+    let snap;
+    try { snap = JSON.parse(r); } catch { return { error: "הגיבוי פגום" }; }
+    for (const a of snap.apps) this.sql.exec("UPDATE apps SET state=? WHERE device_id=? AND pkg=?", a.state, id, a.pkg);
+    this.sql.exec("DELETE FROM settings WHERE key=?", "snap:" + id);
+    this.poke(id);
     return { ok: true };
   }
 

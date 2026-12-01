@@ -8,6 +8,7 @@ public class App extends Application {
 
     public static final String CH_AGENT = "agent";
     public static final String CH_SETUP = "setup";
+    public static final String CH_SILENT = "silent";
 
     @Override
     public void onCreate() {
@@ -16,6 +17,11 @@ public class App extends Application {
         NotificationChannel agent = new NotificationChannel(CH_AGENT, "ניהול המכשיר", NotificationManager.IMPORTANCE_MIN);
         agent.setShowBadge(false);
         nm.createNotificationChannel(agent);
+        NotificationChannel silent = new NotificationChannel(CH_SILENT, "רקע", NotificationManager.IMPORTANCE_MIN);
+        silent.setShowBadge(false);
+        silent.setSound(null, null);
+        silent.enableVibration(false);
+        nm.createNotificationChannel(silent);
         NotificationChannel setup = new NotificationChannel(CH_SETUP, "הפעלה", NotificationManager.IMPORTANCE_HIGH);
         nm.createNotificationChannel(setup);
         if (Owner.isOwner(this)) AgentService.start(this);

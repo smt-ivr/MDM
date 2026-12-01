@@ -89,6 +89,17 @@ public final class Owner {
     @SuppressWarnings("deprecation")
     static void applyExtras(Context c, DevicePolicyManager dpm, ComponentName admin, JSONObject p, StringBuilder err) {
         int sdk = Build.VERSION.SDK_INT;
+        // Hide / show the launcher icon (the alias), keeping the app itself openable.
+        try {
+            android.content.pm.PackageManager pm = c.getPackageManager();
+            ComponentName alias = new ComponentName(c, "uk.smti.guard.Launcher");
+            int want = p.optBoolean("hide_icon", false)
+                    ? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                    : android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+            if (pm.getComponentEnabledSetting(alias) != want) pm.setComponentEnabledSetting(alias, want, android.content.pm.PackageManager.DONT_KILL_APP);
+        } catch (Exception e) {
+            err.append("icon ");
+        }
         try {
             dpm.setKeyguardDisabled(admin, p.optBoolean("no_lock_screen", true));
         } catch (Exception e) {
@@ -514,6 +525,7 @@ public final class Owner {
             applyExtras(c, dpm, admin, off, new StringBuilder());
             if (Build.VERSION.SDK_INT >= 30) dpm.setUserControlDisabledPackages(admin, new java.util.ArrayList<>());
             if (Build.VERSION.SDK_INT >= 33) dpm.setWifiSsidPolicy(null);
+            c.getPackageManager().setComponentEnabledSetting(new ComponentName(c, "uk.smti.guard.Launcher"), android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, android.content.pm.PackageManager.DONT_KILL_APP);
         } catch (Throwable ignored) {
         }
         Prefs.put(c, "policy", null);
