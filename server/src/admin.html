@@ -32,7 +32,7 @@ button.g{background:var(--green);border-color:var(--green);color:#fff}
 button.r{color:var(--red);border-color:var(--red)}
 button:disabled{opacity:.5;cursor:default}
 input[type=range]{direction:ltr}
-input[type=text],input[type=password],input[type=search],textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--text);font:inherit}
+input[type=text],input[type=password],input[type=search],input[type=email],input[type=number],input[type=tel],select,textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--text);font:inherit}
 .dev{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;cursor:pointer;background:var(--card)}
 .dev:hover{border-color:var(--blue2)}
 .dot{width:10px;height:10px;border-radius:50%;background:#9aa6b4;flex:none}
@@ -300,6 +300,7 @@ async function renderDevices() {
       if (i.net) chips.push('<span class="chip">' + ({ wifi: "Wi‑Fi", cellular: "סלולרי" }[i.net] || i.net) + (i.ssid ? " · " + h(i.ssid) : "") + "</span>");
       if (x.loc) chips.push('<span class="chip">מיקום ' + ago(x.loc.at) + "</span>");
       if (x.local_admin) chips.push('<span class="chip">ניהול במכשיר</span>');
+      if (S.me && S.me.is_super) chips.push('<span class="chip">' + (x.account_name ? "סוכן: " + h(x.account_name) : "ללא שיוך") + "</span>");
       chips.push('<span class="chip">גרסה ' + h(x.version_name || "?") + "</span>");
       if (x.last_error) chips.push('<span class="chip bad">שגיאה</span>');
       return '<div class="dev" data-id="' + h(x.id) + '"><span class="dot ' + (x.online ? "on" : "") + '"></span><div class="grow"><div><b>' + h(x.name) + '</b> <span class="tag ' + h(x.status) + '">' + h(STATUS[x.status] || x.status) + "</span> " + extra.join(" ") + '</div><div class="chips">' +
@@ -391,7 +392,7 @@ async function renderDevice() {
   var head = '<div class="card dev-head"><div class="row"><span class="dot ' + (d.online ? "on" : "") + '"></span><div class="grow"><div class="row" style="gap:8px"><h2 style="margin:0">' + h(d.name) +
     '</h2><span class="tag ' + h(d.status) + '">' + h(STATUS[d.status] || d.status) + "</span>" + (d.live ? '<span class="live">● חי</span>' : '<span class="muted" style="font-size:13px">נראה ' + ago(d.last_seen) + "</span>") + "</div>" +
     '<div class="muted" style="font-size:13px;margin-top:2px">' + h([d.manufacturer, d.model].filter(Boolean).join(" ")) + " · אנדרואיד " + h(d.android) + " · אפליקציה " + h(d.version_name || "?") + (d.is_owner ? "" : ' · <span class="bad">לא מנהל מכשיר</span>') + "</div></div>" +
-    '<button class="b" id="rename">שינוי שם</button></div>' +
+    '<button class="b" id="rename">שינוי שם</button>' + (S.me && S.me.is_super ? '<button class="b" id="assign">שיוך לסוכן</button>' : "") + "</div>" +
     '<div class="pills">' + pills.map(pill).join("") + caps.join("") + "</div>" +
     (d.last_error ? '<div class="bad" style="margin-top:8px;font-size:13px">שגיאה מהמכשיר: ' + h(d.last_error) + "</div>" : "") +
     (S.pub && d.version_code < S.pub.versionCode ? '<div class="banner" style="margin-top:8px">מחכה לעדכון לגרסה ' + h(S.pub.versionName) +
@@ -414,6 +415,15 @@ async function renderDevice() {
   $("rename").onclick = async function () {
     var n = prompt("שם חדש למכשיר", d.name); if (!n) return;
     await api("/devices/" + d.id + "/rename", { body: { name: n } }); renderDevice();
+  };
+  if ($("assign")) $("assign").onclick = async function () {
+    var accs = (await api("/accounts")).accounts.filter(function (a) { return a.role !== "super"; });
+    var box = document.createElement("div"); box.className = "modal"; document.body.appendChild(box);
+    box.innerHTML = '<div class="card" style="max-width:380px;margin:12vh auto"><h2>שיוך לסוכן</h2>' +
+      '<select id="asel" style="width:100%"><option value="">— ללא שיוך —</option>' + accs.map(function (a) { return '<option value="' + a.id + '"' + (d.account && d.account.id === a.id ? " selected" : "") + ">" + h(a.name) + " (" + a.active_devices + "/" + (a.device_limit || "∞") + ")</option>"; }).join("") + "</select>" +
+      '<div class="row" style="margin-top:12px"><button class="b p" id="asv">שמירה</button><button class="b" id="axc">ביטול</button></div></div>';
+    box.querySelector("#axc").onclick = function () { box.remove(); };
+    box.querySelector("#asv").onclick = async function () { await api("/devices/" + d.id + "/assign", { body: { account_id: box.querySelector("#asel").value || null } }); box.remove(); renderDevice(); };
   };
   if ($("updnow")) $("updnow").onclick = async function () {
     await api("/devices/" + d.id + "/command", { body: { type: "update_now" } });
