@@ -7,6 +7,10 @@ export { Hub };
 const BASE = "/mdm";
 const MAX_APK = 100 * 1024 * 1024;
 
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -95,16 +99,67 @@ async function ciAllowed(req, env) {
   return verifyGithub(req);
 }
 
-async function makeSession(env) {
+async function makeSession(env, acctId) {
   const exp = Date.now() + 30 * 24 * 3600 * 1000;
-  return exp + "." + (await hmac(env.SESSION_KEY, "admin." + exp));
+  const payload = exp + "." + acctId;
+  return payload + "." + (await hmac(env.SESSION_KEY, "acct." + payload));
 }
 
-async function isAdmin(req, env) {
-  const m = (req.headers.get("cookie") || "").match(/(?:^|;\s*)mdm_s=([0-9]+)\.([0-9a-f]{64})/);
-  if (!m) return false;
-  if (Number(m[1]) < Date.now()) return false;
-  return safeEqual(m[2], await hmac(env.SESSION_KEY, "admin." + m[1]));
+/** The logged-in account, or null. Verifies the signed cookie and loads the account. */
+async function currentAccount(req, env, h) {
+  const m = (req.headers.get("cookie") || "").match(/(?:^|;\s*)mdm_s=([0-9]+)\.([0-9a-f]{8,16})\.([0-9a-f]{64})/);
+  if (!m) return null;
+  if (Number(m[1]) < Date.now()) return null;
+  if (!safeEqual(m[3], await hmac(env.SESSION_KEY, "acct." + m[1] + "." + m[2]))) return null;
+  const a = await h.account(m[2]);
+  if (!a || a.disabled) return null;
+  return { id: a.id, role: a.role, name: a.name, email: a.email };
+}
+
+const COOKIE_SET = (val) => `mdm_s=${val}; Path=/mdm; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax`;
+const COOKIE_CLEAR = "mdm_s=; Path=/mdm; Max-Age=0; HttpOnly; Secure; SameSite=Lax";
+
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+function randSalt() {
+  return b64(crypto.getRandomValues(new Uint8Array(16)));
+}
+async function pbkdf2(password, salt) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(salt), iterations: 100000 }, key, 256
+  );
+  return b64(bits);
+}
+async function hashPassword(password) {
+  const salt = randSalt();
+  return { hash: await pbkdf2(password, salt), salt };
+}
+const normEmail = (e) => String(e || "").trim().toLowerCase();
+
+/** Verifies a Google ID token and returns the verified email, or null. */
+async function verifyGoogle(credential, clientId) {
+  if (!credential || !clientId) return null;
+  try {
+    const res = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(credential));
+    if (!res.ok) return null;
+    const g = await res.json();
+    if (!g.email || g.aud !== clientId || String(g.email_verified) !== "true" || Number(g.exp) * 1000 < Date.now()) return null;
+    return normEmail(g.email);
+  } catch {
+    return null;
+  }
+}
+
+/** Sends an email via Resend using the stored config. */
+async function sendEmail(cfg, to, subject, html) {
+  if (cfg.email_enabled !== "1" || !cfg.resend_api_key || !cfg.mail_from) return { error: "email_off" };
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${cfg.resend_api_key}`, "content-type": "application/json" },
+    body: JSON.stringify({ from: cfg.mail_from, to: [to], subject, html }),
+  });
+  if (!res.ok) return { error: "send_failed", detail: (await res.text()).slice(0, 200) };
+  return { ok: true };
 }
 
 async function serveApk(env, key, filename) {
@@ -129,7 +184,7 @@ async function body(req) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     let path = url.pathname;
     if (!path.startsWith(BASE)) return new Response("Not found", { status: 404 });
@@ -157,11 +212,34 @@ export default {
     }
 
     // ----- device API -----
+    if (path === "/logo.png" && method === "GET") {
+      const obj = await env.FILES.get("branding/logo.png");
+      if (!obj) return new Response("", { status: 404 });
+      return new Response(obj.body, { headers: { "content-type": "image/png", "cache-control": "public, max-age=3600" } });
+    }
+    // Public branding + enrollment info, used by the app and the landing page.
+    if (path === "/api/brand" && method === "GET") {
+      const cfg = await h.getConfig();
+      return json({
+        brand_name: cfg.brand_name, brand_dev: cfg.brand_dev,
+        contact_phone: cfg.contact_phone, contact_email: cfg.contact_email,
+        logo: "/mdm/logo.png",
+      });
+    }
     if (path === "/api/device/register" && method === "POST") {
       return json(await h.register(await body(req), ip));
     }
     if (path === "/api/device/ws" && method === "GET") {
       return h.fetch(req);
+    }
+    // A device (its user) sends a message/inquiry to whoever manages it.
+    if (path === "/api/device/message" && method === "POST") {
+      const auth = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      const dev = await h.authDevice(req.headers.get("x-device-id"), auth);
+      if (!dev) return json({ error: "unauthorized" }, 401);
+      const b = await body(req);
+      if (!b.text || String(b.text).trim().length < 2) return json({ error: "empty" }, 400);
+      return json(await h.addMessage({ account_id: dev.account_id, device_id: dev.id, from_name: dev.name, from_contact: b.contact, text: b.text }));
     }
     if (path === "/api/device/icons" && method === "POST") {
       const auth = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
@@ -245,26 +323,113 @@ export default {
       return json({ ok: true, versionCode, sha256: sha });
     }
 
-    // ----- admin -----
-    if (path === "/api/admin/login" && method === "POST") {
-      if (!(await h.loginAllowed(ip))) return json({ error: "יותר מדי ניסיונות. נסה שוב בעוד רבע שעה." }, 429);
-      const b = await body(req);
-      if (!env.ADMIN_PASSWORD || !safeEqual(b.password || "", env.ADMIN_PASSWORD)) {
-        await h.loginFailed(ip);
-        return json({ error: "סיסמה שגויה" }, 401);
-      }
-      await h.loginOk(ip);
-      return json({ ok: true }, 200, {
-        "set-cookie": `mdm_s=${await makeSession(env)}; Path=/mdm; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict`,
+    // ----- auth -----
+    async function bootstrapSuper() {
+      // The configured super email is created on first run, with the master password if given.
+      const email = normEmail(env.SUPER_EMAIL);
+      if (!email) return null;
+      let pass = null;
+      if (env.ADMIN_PASSWORD) pass = await hashPassword(env.ADMIN_PASSWORD);
+      return h.ensureSuper(email, pass ? pass.hash : null, pass ? pass.salt : null);
+    }
+
+    if (path === "/api/admin/auth/options" && method === "GET") {
+      const cfg = await h.getConfig();
+      return json({
+        google_client_id: cfg.google_enabled === "1" && cfg.google_client_id ? cfg.google_client_id : null,
+        email_enabled: cfg.email_enabled === "1",
+        brand_name: cfg.brand_name,
+        brand_dev: cfg.brand_dev,
       });
     }
+
+    if (path === "/api/admin/auth/login" && method === "POST") {
+      if (!(await h.loginAllowed(ip))) return json({ error: "יותר מדי ניסיונות. נסה שוב בעוד רבע שעה." }, 429);
+      await bootstrapSuper();
+      const b = await body(req);
+      const email = normEmail(b.email);
+      let acct = email ? await h.accountByEmail(email) : null;
+      let okPass = false;
+      if (acct && acct.pass_hash && b.password) {
+        okPass = safeEqual(acct.pass_hash, await pbkdf2(String(b.password), acct.pass_salt));
+      }
+      // Bootstrap: master password with no email logs in as the super admin.
+      if (!okPass && !email && b.password && env.ADMIN_PASSWORD && safeEqual(String(b.password), env.ADMIN_PASSWORD)) {
+        acct = await bootstrapSuper();
+        okPass = !!acct;
+      }
+      if (!acct || acct.disabled || !okPass) {
+        await h.loginFailed(ip);
+        return json({ error: "פרטי כניסה שגויים" }, 401);
+      }
+      await h.loginOk(ip);
+      await h.touchLogin(acct.id);
+      return json({ ok: true, role: acct.role }, 200, { "set-cookie": COOKIE_SET(await makeSession(env, acct.id)) });
+    }
+
+    if (path === "/api/admin/auth/google" && method === "POST") {
+      if (!(await h.loginAllowed(ip))) return json({ error: "יותר מדי ניסיונות." }, 429);
+      await bootstrapSuper();
+      const cfg = await h.getConfig();
+      const b = await body(req);
+      const email = await verifyGoogle(b.credential, cfg.google_enabled === "1" ? cfg.google_client_id : null);
+      if (!email) {
+        await h.loginFailed(ip);
+        return json({ error: "האימות מול Google נכשל" }, 401);
+      }
+      const acct = await h.accountByEmail(email);
+      if (!acct || acct.disabled) return json({ error: `אין חשבון פעיל עם המייל ${email}. פנה למנהל.` }, 401);
+      await h.loginOk(ip);
+      await h.touchLogin(acct.id);
+      return json({ ok: true, role: acct.role }, 200, { "set-cookie": COOKIE_SET(await makeSession(env, acct.id)) });
+    }
+
+    if (path === "/api/admin/auth/email/start" && method === "POST") {
+      if (!(await h.loginAllowed(ip))) return json({ error: "יותר מדי ניסיונות." }, 429);
+      await bootstrapSuper();
+      const cfg = await h.getConfig();
+      const b = await body(req);
+      const email = normEmail(b.email);
+      const acct = email ? await h.accountByEmail(email) : null;
+      // Always answer the same, so emails cannot be enumerated.
+      if (acct && !acct.disabled && cfg.email_enabled === "1" && (await h.canSendCode(email))) {
+        const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+        await h.setEmailCode(email, await sha256Hex(new TextEncoder().encode(email + ":" + code)));
+        const html = `<div style="font-family:system-ui;max-width:420px;margin:auto;text-align:center;direction:rtl">
+          <h2 style="color:#1f4e79">${esc(cfg.brand_name)}</h2><p>קוד הכניסה שלך:</p>
+          <div style="font-size:34px;font-weight:800;letter-spacing:6px;color:#1f4e79">${code}</div>
+          <p style="color:#64748b;font-size:13px">הקוד תקף ל-10 דקות. אם לא ביקשת, התעלם מהמייל.</p></div>`;
+        ctx.waitUntil(sendEmail(cfg, email, `קוד כניסה: ${code}`, html));
+      }
+      return json({ ok: true });
+    }
+
+    if (path === "/api/admin/auth/email/verify" && method === "POST") {
+      if (!(await h.loginAllowed(ip))) return json({ error: "יותר מדי ניסיונות." }, 429);
+      const b = await body(req);
+      const email = normEmail(b.email);
+      const code = String(b.code || "").replace(/[^0-9]/g, "");
+      const acct = email ? await h.accountByEmail(email) : null;
+      if (!acct || acct.disabled || code.length !== 6 || !(await h.checkEmailCode(email, await sha256Hex(new TextEncoder().encode(email + ":" + code))))) {
+        await h.loginFailed(ip);
+        return json({ error: "קוד שגוי או שפג תוקפו" }, 401);
+      }
+      await h.loginOk(ip);
+      await h.touchLogin(acct.id);
+      return json({ ok: true, role: acct.role }, 200, { "set-cookie": COOKIE_SET(await makeSession(env, acct.id)) });
+    }
+
     if (path === "/api/admin/logout" && method === "POST") {
-      return json({ ok: true }, 200, { "set-cookie": "mdm_s=; Path=/mdm; Max-Age=0; HttpOnly; Secure; SameSite=Strict" });
+      return json({ ok: true }, 200, { "set-cookie": COOKIE_CLEAR });
     }
 
     if (path.startsWith("/api/admin/")) {
-      if (!(await isAdmin(req, env))) return json({ error: "login" }, 401);
+      const acct = await currentAccount(req, env, h);
+      if (!acct) return json({ error: "login" }, 401);
+      const isSuper = acct.role === "super";
       if (/^\/api\/admin\/screen\/[A-Za-z0-9-]+$/.test(path) && method === "GET") {
+        const id = path.match(/screen\/([A-Za-z0-9-]+)$/)[1];
+        if (!(await h.owns(id, acct))) return json({ error: "forbidden" }, 403);
         const origin = req.headers.get("origin");
         if (origin && origin !== url.origin) return json({ error: "origin" }, 403);
         return h.fetch(req);
@@ -276,11 +441,14 @@ export default {
       }
       const p = path.slice("/api/admin".length);
 
-      if (p === "/devices" && method === "GET") return json(await h.listDevices());
-      m = p.match(/^\/devices\/([A-Za-z0-9-]+)(?:\/([a-z]+))?$/);
+      if (p === "/me" && method === "GET") return json({ account: acct, is_super: isSuper });
+
+      if (p === "/devices" && method === "GET") return json(await h.listDevices(acct));
+      m = p.match(/^\/devices\/([A-Za-z0-9-]+)(?:\/([a-z_]+))?$/);
       if (m) {
         const id = m[1];
         const action = m[2] || "";
+        if (!(await h.owns(id, acct))) return json({ error: "המכשיר לא נמצא" }, 404);
         if (!action && method === "GET") {
           const d = await h.getDevice(id);
           return d ? json(d) : json({ error: "not found" }, 404);
@@ -296,7 +464,66 @@ export default {
           if (action === "apps") return json(await h.setApps(id, Array.isArray(b.pkgs) ? b.pkgs : [], b.state));
           if (action === "command") return json(await h.addCommand(id, b.type, b.args || null));
           if (action === "copy") return json(await h.copySettings(id, Array.isArray(b.targets) ? b.targets : [], !!b.withApps));
+          if (action === "assign" && isSuper) return json(await h.assignDevice(id, b.account_id || null));
         }
+      }
+
+      // ----- accounts (agents) — super admin only -----
+      if (p === "/accounts" && method === "GET") {
+        if (!isSuper) return json({ error: "forbidden" }, 403);
+        return json({ accounts: await h.listAccounts() });
+      }
+      if (p === "/accounts" && method === "POST") {
+        if (!isSuper) return json({ error: "forbidden" }, 403);
+        const b = await body(req);
+        let pass = null;
+        if (b.password) pass = await hashPassword(String(b.password));
+        return json(await h.createAccount({
+          email: b.email, name: b.name, role: b.role === "super" ? "agent" : "agent",
+          device_limit: b.device_limit, phone: b.phone, pass_hash: pass ? pass.hash : null, pass_salt: pass ? pass.salt : null,
+        }));
+      }
+      m = p.match(/^\/accounts\/([0-9a-f]{8,16})$/);
+      if (m && isSuper) {
+        const aid = m[1];
+        if (method === "DELETE") return json(await h.deleteAccount(aid));
+        if (method === "POST") {
+          const b = await body(req);
+          const patch = {};
+          for (const k of ["name", "phone", "device_limit", "disabled", "new_enroll", "clear_pass"]) if (k in b) patch[k] = b[k];
+          if (b.password) {
+            const pass = await hashPassword(String(b.password));
+            patch.pass_hash = pass.hash;
+            patch.pass_salt = pass.salt;
+          }
+          return json(await h.updateAccount(aid, patch));
+        }
+      }
+      if ((p.startsWith("/accounts") ) && !isSuper) return json({ error: "forbidden" }, 403);
+
+      // ----- config (Google / Resend / branding) — super admin only -----
+      if (p === "/config" && method === "GET") {
+        if (!isSuper) return json({ error: "forbidden" }, 403);
+        return json(await h.publicConfig());
+      }
+      if (p === "/config" && method === "POST") {
+        if (!isSuper) return json({ error: "forbidden" }, 403);
+        return json(await h.setConfig(await body(req)));
+      }
+      if (p === "/config/test-mail" && method === "POST") {
+        if (!isSuper) return json({ error: "forbidden" }, 403);
+        const cfg = await h.getConfig();
+        const b = await body(req);
+        const r = await sendEmail(cfg, normEmail(b.to || acct.email), "בדיקת מייל - " + cfg.brand_name, "<p>המייל עובד. הודעת בדיקה מהמערכת.</p>");
+        return json(r.ok ? { ok: true } : { error: r.detail || "שליחה נכשלה" }, r.ok ? 200 : 400);
+      }
+
+      // ----- contact messages -----
+      if (p === "/messages" && method === "GET") return json(await h.listMessages(acct));
+      m = p.match(/^\/messages\/(\d+)$/);
+      if (m && method === "POST") {
+        const b = await body(req);
+        return json(await h.markMessage(+m[1], acct, b.reply != null ? String(b.reply) : null));
       }
 
       if (p === "/releases" && method === "GET") return json(await h.listReleases());

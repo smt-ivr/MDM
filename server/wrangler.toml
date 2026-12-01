@@ -23,6 +23,10 @@ new_sqlite_classes = ["Hub"]
 binding = "FILES"
 bucket_name = "smt-mdm"
 
+[vars]
+# The main (super) admin: the first login with this email, or the master password, owns everything.
+SUPER_EMAIL = "s6754091@gmail.com"
+
 # Secrets (set with `wrangler secret put`):
 #   ADMIN_PASSWORD - password of the admin panel
 #   SESSION_KEY    - random string that signs admin sessions

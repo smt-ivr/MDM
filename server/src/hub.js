@@ -127,6 +127,39 @@ function releaseCode() {
   return String(a[0] % 10000).padStart(4, "0") + String(a[1] % 10000).padStart(4, "0");
 }
 
+/** A short, readable enrollment code (no confusable characters). */
+function randomCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const a = crypto.getRandomValues(new Uint8Array(8));
+  return [...a].map((b) => chars[b % chars.length]).join("");
+}
+
+// Config (Google login, Resend email, branding). Stored in settings as cfg:*.
+const CONFIG_FIELDS = {
+  google_enabled: { max: 1 },
+  google_client_id: { max: 200 },
+  email_enabled: { max: 1 },
+  resend_api_key: { max: 200, secret: true },
+  mail_from: { max: 200 },
+  brand_name: { max: 80 },
+  brand_dev: { max: 120 },
+  contact_phone: { max: 40 },
+  contact_email: { max: 120 },
+  site_url: { max: 200 },
+};
+const CONFIG_DEFAULTS = {
+  google_enabled: "0",
+  google_client_id: "",
+  email_enabled: "0",
+  resend_api_key: "",
+  mail_from: "SMT MDM <mdm@smti.uk>",
+  brand_name: "SMT MDM",
+  brand_dev: "פותח על ידי שימי טרייטל",
+  contact_phone: "",
+  contact_email: "",
+  site_url: "https://smti.uk/mdm",
+};
+
 function clip(v, n) {
   return v == null ? null : String(v).slice(0, n);
 }
@@ -208,8 +241,35 @@ export class Hub extends DurableObject {
       );
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
       CREATE TABLE IF NOT EXISTS login_fail (key TEXT PRIMARY KEY, count INTEGER, since INTEGER);
+      CREATE TABLE IF NOT EXISTS accounts (
+        id TEXT PRIMARY KEY,
+        email TEXT UNIQUE,
+        name TEXT,
+        role TEXT NOT NULL DEFAULT 'agent',
+        pass_hash TEXT,
+        pass_salt TEXT,
+        device_limit INTEGER NOT NULL DEFAULT 5,
+        enroll_code TEXT,
+        phone TEXT,
+        disabled INTEGER DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        last_login INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS email_codes (email TEXT PRIMARY KEY, code_hash TEXT, exp INTEGER, tries INTEGER DEFAULT 0, sent_at INTEGER);
+      CREATE TABLE IF NOT EXISTS messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id TEXT, device_id TEXT, from_name TEXT, from_contact TEXT,
+        text TEXT, created_at INTEGER NOT NULL, read INTEGER DEFAULT 0, reply TEXT, replied_at INTEGER
+      );
     `);
     // Columns added after the first version.
+    for (const col of ["account_id TEXT"]) {
+      try {
+        this.sql.exec("ALTER TABLE devices ADD COLUMN " + col);
+      } catch {
+        // already there
+      }
+    }
     for (const col of ["info TEXT", "loc TEXT", "upd TEXT"]) {
       try {
         this.sql.exec("ALTER TABLE devices ADD COLUMN " + col);
@@ -251,6 +311,206 @@ export class Hub extends DurableObject {
 
   setSetting(key, value) {
     this.sql.exec("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", key, String(value));
+  }
+
+  // ---------- config (Google / Resend / branding), stored in settings as cfg:* ----------
+
+  getConfig() {
+    const out = { ...CONFIG_DEFAULTS };
+    for (const r of this.all("SELECT key, value FROM settings WHERE key LIKE 'cfg:%'")) {
+      out[r.key.slice(4)] = r.value;
+    }
+    return out;
+  }
+
+  setConfig(patch) {
+    for (const k of Object.keys(CONFIG_FIELDS)) {
+      if (!(k in patch)) continue;
+      const v = patch[k];
+      // Keep an existing secret when the field comes back empty (the panel never shows secrets).
+      if (CONFIG_FIELDS[k].secret && (v == null || v === "")) continue;
+      this.setSetting("cfg:" + k, clip(v, CONFIG_FIELDS[k].max) || "");
+    }
+    return { ok: true };
+  }
+
+  /** Config safe to send to the browser: secrets become booleans + last 4 chars. */
+  publicConfig() {
+    const c = this.getConfig();
+    const out = {};
+    for (const k of Object.keys(CONFIG_FIELDS)) {
+      if (CONFIG_FIELDS[k].secret) {
+        out[k + "_set"] = !!c[k];
+        out[k + "_hint"] = c[k] ? "•••" + String(c[k]).slice(-4) : "";
+      } else {
+        out[k] = c[k];
+      }
+    }
+    return out;
+  }
+
+  // ---------- accounts ----------
+
+  accountByEmail(email) {
+    return this.one("SELECT * FROM accounts WHERE email=?", String(email || "").trim().toLowerCase());
+  }
+
+  account(id) {
+    return this.one("SELECT * FROM accounts WHERE id=?", String(id || ""));
+  }
+
+  /** Ensures the super admin exists (called at every auth). pass set only on first creation. */
+  ensureSuper(email, passHash, passSalt) {
+    email = String(email || "").trim().toLowerCase();
+    if (!email) return null;
+    let a = this.accountByEmail(email);
+    if (!a) {
+      a = this.createAccountRow({ email, name: "מנהל ראשי", role: "super", pass_hash: passHash, pass_salt: passSalt, device_limit: 0 });
+    } else if (a.role !== "super") {
+      this.sql.exec("UPDATE accounts SET role='super', disabled=0 WHERE id=?", a.id);
+      a = this.account(a.id);
+    }
+    return a;
+  }
+
+  createAccountRow(f) {
+    const id = randomHex(8);
+    this.sql.exec(
+      `INSERT INTO accounts(id,email,name,role,pass_hash,pass_salt,device_limit,enroll_code,phone,disabled,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,0,?)`,
+      id, clip(f.email, 120), clip(f.name, 80) || "סוכן", f.role === "super" ? "super" : "agent",
+      f.pass_hash || null, f.pass_salt || null, f.device_limit | 0, f.enroll_code || randomCode(), clip(f.phone, 40), Date.now()
+    );
+    return this.account(id);
+  }
+
+  listAccounts() {
+    const rows = this.all("SELECT * FROM accounts ORDER BY role='super' DESC, name COLLATE NOCASE");
+    return rows.map((a) => ({
+      id: a.id, email: a.email, name: a.name, role: a.role, device_limit: a.device_limit,
+      enroll_code: a.enroll_code, phone: a.phone, disabled: !!a.disabled, created_at: a.created_at, last_login: a.last_login,
+      has_pass: !!a.pass_hash,
+      devices: this.one("SELECT COUNT(*) AS n FROM devices WHERE account_id=?", a.id).n,
+      active_devices: this.one("SELECT COUNT(*) AS n FROM devices WHERE account_id=? AND status='active'", a.id).n,
+    }));
+  }
+
+  createAccount(f) {
+    const email = String(f.email || "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) return { error: "מייל לא תקין" };
+    if (this.accountByEmail(email)) return { error: "כבר קיים חשבון עם המייל הזה" };
+    const a = this.createAccountRow({ ...f, email });
+    return { ok: true, id: a.id, enroll_code: a.enroll_code };
+  }
+
+  updateAccount(id, patch) {
+    const a = this.account(id);
+    if (!a) return { error: "not found" };
+    if ("name" in patch) this.sql.exec("UPDATE accounts SET name=? WHERE id=?", clip(patch.name, 80) || a.name, id);
+    if ("phone" in patch) this.sql.exec("UPDATE accounts SET phone=? WHERE id=?", clip(patch.phone, 40), id);
+    if ("device_limit" in patch) this.sql.exec("UPDATE accounts SET device_limit=? WHERE id=?", Math.max(0, patch.device_limit | 0), id);
+    if ("disabled" in patch && a.role !== "super") this.sql.exec("UPDATE accounts SET disabled=? WHERE id=?", patch.disabled ? 1 : 0, id);
+    if (patch.new_enroll) this.sql.exec("UPDATE accounts SET enroll_code=? WHERE id=?", randomCode(), id);
+    if (patch.pass_hash) this.sql.exec("UPDATE accounts SET pass_hash=?, pass_salt=? WHERE id=?", patch.pass_hash, patch.pass_salt, id);
+    if (patch.clear_pass) this.sql.exec("UPDATE accounts SET pass_hash=NULL, pass_salt=NULL WHERE id=?", id);
+    return { ok: true };
+  }
+
+  touchLogin(id) {
+    this.sql.exec("UPDATE accounts SET last_login=? WHERE id=?", Date.now(), id);
+  }
+
+  deleteAccount(id) {
+    const a = this.account(id);
+    if (!a) return { error: "not found" };
+    if (a.role === "super") return { error: "אי אפשר למחוק את המנהל הראשי" };
+    // Its devices become unassigned (the super admin can reassign them).
+    this.sql.exec("UPDATE devices SET account_id=NULL WHERE account_id=?", id);
+    this.sql.exec("DELETE FROM accounts WHERE id=?", id);
+    return { ok: true };
+  }
+
+  accountByEnroll(code) {
+    code = String(code || "").trim();
+    if (!code) return null;
+    return this.one("SELECT * FROM accounts WHERE enroll_code=? AND disabled=0", code);
+  }
+
+  // ownership
+  deviceAccount(id) {
+    const d = this.one("SELECT account_id FROM devices WHERE id=?", id);
+    return d ? d.account_id : undefined;
+  }
+
+  owns(id, acct) {
+    if (!acct) return false;
+    if (acct.role === "super") return !!this.one("SELECT id FROM devices WHERE id=?", id);
+    return !!this.one("SELECT id FROM devices WHERE id=? AND account_id=?", id, acct.id);
+  }
+
+  assignDevice(id, accountId) {
+    if (accountId && !this.account(accountId)) return { error: "חשבון לא קיים" };
+    this.sql.exec("UPDATE devices SET account_id=? WHERE id=?", accountId || null, id);
+    return { ok: true };
+  }
+
+  // ---------- email codes ----------
+
+  /** Stores a login code (hashed) for an email. Caller sends it. */
+  setEmailCode(email, codeHash) {
+    email = String(email).trim().toLowerCase();
+    this.sql.exec(
+      "INSERT INTO email_codes(email,code_hash,exp,tries,sent_at) VALUES(?,?,?,0,?) ON CONFLICT(email) DO UPDATE SET code_hash=excluded.code_hash, exp=excluded.exp, tries=0, sent_at=excluded.sent_at",
+      email, codeHash, Date.now() + 10 * 60 * 1000, Date.now()
+    );
+  }
+
+  canSendCode(email) {
+    const r = this.one("SELECT sent_at FROM email_codes WHERE email=?", String(email).trim().toLowerCase());
+    return !r || Date.now() - r.sent_at > 30 * 1000; // at most one code every 30s
+  }
+
+  checkEmailCode(email, codeHash) {
+    email = String(email).trim().toLowerCase();
+    const r = this.one("SELECT * FROM email_codes WHERE email=?", email);
+    if (!r || r.exp < Date.now()) return false;
+    if (r.tries >= 6) return false;
+    if (r.code_hash !== codeHash) {
+      this.sql.exec("UPDATE email_codes SET tries=tries+1 WHERE email=?", email);
+      return false;
+    }
+    this.sql.exec("DELETE FROM email_codes WHERE email=?", email);
+    return true;
+  }
+
+  // ---------- contact messages ----------
+
+  addMessage(m) {
+    this.sql.exec(
+      "INSERT INTO messages(account_id,device_id,from_name,from_contact,text,created_at) VALUES(?,?,?,?,?,?)",
+      m.account_id || null, m.device_id || null, clip(m.from_name, 80), clip(m.from_contact, 120), clip(m.text, 3000), Date.now()
+    );
+    return { ok: true };
+  }
+
+  listMessages(acct) {
+    const where = acct.role === "super" ? "" : "WHERE m.account_id=?";
+    const args = acct.role === "super" ? [] : [acct.id];
+    const rows = this.all(
+      `SELECT m.*, d.name AS device_name, a.name AS account_name FROM messages m
+       LEFT JOIN devices d ON d.id=m.device_id LEFT JOIN accounts a ON a.id=m.account_id ${where} ORDER BY m.id DESC LIMIT 200`,
+      ...args
+    );
+    return { messages: rows, unread: this.one(`SELECT COUNT(*) AS n FROM messages m ${where} ${where ? "AND" : "WHERE"} m.read=0`, ...args).n };
+  }
+
+  markMessage(id, acct, reply) {
+    const m = this.one("SELECT * FROM messages WHERE id=?", id | 0);
+    if (!m) return { error: "not found" };
+    if (acct.role !== "super" && m.account_id !== acct.id) return { error: "forbidden" };
+    if (reply != null) this.sql.exec("UPDATE messages SET read=1, reply=?, replied_at=? WHERE id=?", clip(reply, 3000), Date.now(), id | 0);
+    else this.sql.exec("UPDATE messages SET read=1 WHERE id=?", id | 0);
+    return { ok: true };
   }
 
   /** The release devices should run: the pinned one, or the newest when auto-publish is on. */
@@ -413,7 +673,9 @@ export class Hub extends DurableObject {
     const token = randomHex(32);
     const now = Date.now();
     const name = clip(body.name, 60) || clip(body.model, 40) || "מכשיר";
-    const existing = this.one("SELECT id FROM devices WHERE id=?", id);
+    // An enrollment code ties the device to an agent's account.
+    const enroll = this.accountByEnroll(body.enroll);
+    const existing = this.one("SELECT id, account_id FROM devices WHERE id=?", id);
     if (existing) {
       // A reinstall: needs approval again, keeps its name history and apps.
       this.sql.exec(
@@ -422,15 +684,17 @@ export class Hub extends DurableObject {
         await sha256(token), name, clip(body.model, 60), clip(body.manufacturer, 60), clip(body.android, 20), body.sdk | 0,
         body.versionCode | 0, clip(body.versionName, 30), now, ip, id
       );
+      // Keep its existing owner; set one only if it had none and a code was given.
+      if (enroll && !existing.account_id) this.sql.exec("UPDATE devices SET account_id=? WHERE id=?", enroll.id, id);
       this.sql.exec("DELETE FROM commands WHERE device_id=? AND done_at IS NULL", id);
     } else {
       const count = this.one("SELECT COUNT(*) AS n FROM devices WHERE status='pending'").n;
       if (count >= 50) return { error: "too many pending devices" };
       this.sql.exec(
         `INSERT INTO devices(id, token_hash, name, model, manufacturer, android, sdk, version_code, version_name, status, policy,
-         release_code, created_at, last_seen, ip) VALUES(?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?)`,
+         release_code, created_at, last_seen, ip, account_id) VALUES(?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?)`,
         id, await sha256(token), name, clip(body.model, 60), clip(body.manufacturer, 60), clip(body.android, 20), body.sdk | 0,
-        body.versionCode | 0, clip(body.versionName, 30), JSON.stringify(DEFAULT_POLICY), releaseCode(), now, now, ip
+        body.versionCode | 0, clip(body.versionName, 30), JSON.stringify(DEFAULT_POLICY), releaseCode(), now, now, ip, enroll ? enroll.id : null
       );
     }
     return { token, status: "pending", name };
@@ -647,14 +911,17 @@ export class Hub extends DurableObject {
 
   // ---------- admin API ----------
 
-  listDevices() {
+  listDevices(acct) {
     const now = Date.now();
+    const scope = acct && acct.role !== "super" ? "WHERE d.account_id=?" : "";
+    const args = acct && acct.role !== "super" ? [acct.id] : [];
     const rows = this.all(`
       SELECT d.id, d.name, d.model, d.manufacturer, d.android, d.version_code, d.version_name, d.status, d.is_owner,
-             d.created_at, d.approved_at, d.last_seen, d.last_error, d.info, d.loc, d.policy,
+             d.created_at, d.approved_at, d.last_seen, d.last_error, d.info, d.loc, d.policy, d.account_id,
+             (SELECT name FROM accounts a WHERE a.id=d.account_id) AS account_name,
              (SELECT COUNT(*) FROM apps a WHERE a.device_id=d.id AND a.state='pending' AND a.installed=1) AS pending_apps,
              (SELECT COUNT(*) FROM apps a WHERE a.device_id=d.id AND a.state='blocked' AND a.installed=1) AS blocked_apps
-      FROM devices d ORDER BY (d.status='pending') DESC, d.name`);
+      FROM devices d ${scope} ORDER BY (d.status='pending') DESC, d.name`, ...args);
     const rel = this.publishedRelease();
     return {
       devices: rows.map((r) => ({
@@ -665,6 +932,7 @@ export class Hub extends DurableObject {
         local_admin: !!JSON.parse(r.policy || "{}").local_admin,
         online: this.connected(r.id) || (!!r.last_seen && now - r.last_seen < ONLINE_MS), live: this.connected(r.id) })),
       published: rel ? { versionCode: rel.version_code, versionName: rel.version_name } : null,
+      is_super: !acct || acct.role === "super",
     };
   }
 
@@ -684,10 +952,24 @@ export class Hub extends DurableObject {
       id
     );
     const commands = this.all("SELECT * FROM commands WHERE device_id=? ORDER BY id DESC LIMIT 20", id);
+    if (d.account_id) {
+      const acc = this.account(d.account_id);
+      d.account = acc ? { id: acc.id, name: acc.name, device_limit: acc.device_limit } : null;
+    }
     return { device: d, apps, commands, track };
   }
 
   approve(id) {
+    const d = this.one("SELECT account_id, status FROM devices WHERE id=?", id);
+    if (!d) return { error: "not found" };
+    // Enforce the agent's device limit (0 = unlimited; the super admin has no limit).
+    if (d.account_id) {
+      const acc = this.account(d.account_id);
+      if (acc && acc.role !== "super" && acc.device_limit > 0) {
+        const active = this.one("SELECT COUNT(*) AS n FROM devices WHERE account_id=? AND status='active' AND id!=?", d.account_id, id).n;
+        if (active >= acc.device_limit) return { error: `הגעת למגבלת המכשירים (${acc.device_limit}). צור קשר עם המנהל כדי להגדיל.` };
+      }
+    }
     const r = this.sql.exec("UPDATE devices SET status='active', approved_at=? WHERE id=? AND status!='active'", Date.now(), id);
     this.poke(id);
     return { ok: r.rowsWritten > 0 };

@@ -83,7 +83,17 @@ th{color:var(--muted);font-weight:500;font-size:13px}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#1b1f24;color:#fff;padding:10px 18px;border-radius:10px;opacity:0;transition:.2s;pointer-events:none;z-index:20;max-width:90vw}
 #toast.show{opacity:1}
 .empty{padding:26px;text-align:center;color:var(--muted)}
-.login{max-width:340px;margin:12vh auto}
+.login{max-width:360px;margin:9vh auto}
+.orline{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;margin:16px 0}
+.orline:before,.orline:after{content:"";flex:1;height:1px;background:var(--line)}
+.logtabs{display:flex;gap:6px;margin-bottom:12px}
+.logtabs button{flex:1;padding:8px;border:1px solid var(--line);background:var(--card);border-radius:9px;font:inherit;color:var(--muted);cursor:pointer}
+.logtabs button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+@media (prefers-color-scheme:dark){.logtabs button.on{color:#0d1117}}
+.acc{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
+.enroll{font-family:ui-monospace,Consolas,monospace;background:var(--chip);padding:2px 8px;border-radius:6px;letter-spacing:1px}
+.msg{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:8px}
+.msg.unread{border-color:var(--blue);background:var(--chip)}
 .ok{color:var(--green)}.bad{color:var(--red)}
 #scrwrap{position:relative;background:#000;border-radius:12px;display:flex;justify-content:center;align-items:center;min-height:320px;overflow:hidden;touch-action:none;user-select:none}
 #scr{max-width:100%;max-height:75vh;display:block;cursor:pointer;-webkit-user-drag:none}
@@ -143,36 +153,104 @@ async function api(path, opt) {
     body: opt.raw ? opt.body : (opt.body !== undefined ? JSON.stringify(opt.body) : undefined),
     credentials: "same-origin"
   });
-  if (r.status === 401 && path !== "/login") { renderLogin(); throw new Error("login"); }
+  if (r.status === 401 && path.indexOf("/auth/") < 0) { renderLogin(); throw new Error("login"); }
   var j = await r.json().catch(function () { return {}; });
   if (!r.ok || j.error) { var m = j.error || ("שגיאה " + r.status); toast(m); throw new Error(m); }
   return j;
 }
 
 // ---------- login ----------
-function renderLogin() {
+async function authPost(path, bodyObj) {
+  var r = await fetch(API + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(bodyObj || {}), credentials: "same-origin" });
+  var j = await r.json().catch(function () { return {}; });
+  if (!r.ok || j.error) throw new Error(j.error || ("שגיאה " + r.status));
+  return j;
+}
+async function renderLogin() {
+  var opt = {};
+  try { opt = await (await fetch(API + "/auth/options", { credentials: "same-origin" })).json(); } catch (e) {}
+  var brand = opt.brand_name || "SMT MDM";
   $("app").innerHTML =
-    '<div class="login card"><h2>ניהול מכשירים</h2>' +
-    '<form id="lf"><input type="password" id="pw" placeholder="סיסמה" autofocus autocomplete="current-password">' +
-    '<div style="height:10px"></div><button class="b p" style="width:100%">כניסה</button></form></div>';
+    '<div class="login card" style="text-align:center">' +
+    '<img src="/mdm/logo.png" alt="" style="width:64px;height:64px;border-radius:14px;margin-bottom:8px" onerror="this.style.display=\'none\'">' +
+    '<h2 style="margin:0 0 2px">' + h(brand) + '</h2><div class="muted" style="margin-bottom:16px">' + h(opt.brand_dev || "") + '</div>' +
+    '<div id="loginbox"></div>' +
+    (opt.google_client_id ? '<div class="orline"><span>או</span></div><div id="gbtn" style="display:flex;justify-content:center"></div>' : "") +
+    '</div>';
+  renderPasswordLogin(opt);
+  if (opt.google_client_id) loadGoogle(opt.google_client_id);
+}
+function renderPasswordLogin(opt) {
+  var tabs = opt.email_enabled ? '<div class="logtabs"><button class="on" id="tabpw">סיסמה</button><button id="tabem">קוד למייל</button></div>' : "";
+  $("loginbox").innerHTML = tabs +
+    '<form id="lf" autocomplete="on"><input type="email" id="lemail" placeholder="מייל" autocomplete="username" style="margin-bottom:8px">' +
+    '<input type="password" id="pw" placeholder="סיסמה" autocomplete="current-password">' +
+    '<button class="b p" style="width:100%;margin-top:10px">כניסה</button></form>';
+  if (opt.email_enabled) {
+    $("tabpw").onclick = function () { renderPasswordLogin(opt); };
+    $("tabem").onclick = function () { renderEmailLogin(opt); };
+  }
   $("lf").onsubmit = async function (e) {
     e.preventDefault();
-    var r = await fetch(API + "/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: $("pw").value }) });
-    var j = await r.json().catch(function () { return {}; });
-    if (r.ok) { go("devices"); } else { toast(j.error || "שגיאה"); }
+    try { await authPost("/auth/login", { email: $("lemail").value.trim(), password: $("pw").value }); boot(); }
+    catch (err) { toast(err.message); }
   };
+}
+function renderEmailLogin(opt) {
+  $("loginbox").innerHTML = '<div class="logtabs"><button id="tabpw">סיסמה</button><button class="on" id="tabem">קוד למייל</button></div>' +
+    '<form id="ef"><input type="email" id="eemail" placeholder="מייל" autocomplete="username"><button class="b" style="width:100%;margin-top:10px">שלח קוד</button></form>' +
+    '<div id="codebox"></div>';
+  $("tabpw").onclick = function () { renderPasswordLogin(opt); };
+  $("tabem").onclick = function () { renderEmailLogin(opt); };
+  $("ef").onsubmit = async function (e) {
+    e.preventDefault();
+    var email = $("eemail").value.trim();
+    try { await authPost("/auth/email/start", { email: email }); } catch (err) {}
+    toast("אם המייל רשום, נשלח אליו קוד");
+    $("codebox").innerHTML = '<form id="cf" style="margin-top:10px"><input type="text" id="ecode" inputmode="numeric" placeholder="קוד בן 6 ספרות" autofocus><button class="b p" style="width:100%;margin-top:10px">כניסה</button></form>';
+    $("cf").onsubmit = async function (ev) {
+      ev.preventDefault();
+      try { await authPost("/auth/email/verify", { email: email, code: $("ecode").value }); boot(); }
+      catch (err) { toast(err.message); }
+    };
+  };
+}
+function loadGoogle(clientId) {
+  function init() {
+    try {
+      google.accounts.id.initialize({ client_id: clientId, callback: async function (resp) {
+        try { await authPost("/auth/google", { credential: resp.credential }); boot(); } catch (err) { toast(err.message); }
+      } });
+      google.accounts.id.renderButton($("gbtn"), { theme: "outline", size: "large", text: "continue_with", locale: "he" });
+    } catch (e) {}
+  }
+  if (window.google && google.accounts) return init();
+  var s = document.createElement("script");
+  s.src = "https://accounts.google.com/gsi/client"; s.async = true; s.onload = init;
+  document.head.appendChild(s);
 }
 
 // ---------- shell ----------
 function shell(inner) {
-  var nav = [["devices", "מכשירים"], ["library", "התקנות"], ["updates", "עדכוני האפליקציה"]];
-  return '<header><h1><a href="#" data-go="devices">ניהול מכשירים</a></h1><nav>' +
+  var nav = [["devices", "מכשירים"]];
+  if (S.me && S.me.is_super) nav.push(["agents", "סוכנים"], ["settings", "הגדרות"]);
+  nav.push(["library", "התקנות"], ["updates", "עדכונים"], ["messages", "פניות" + (S.unread ? " (" + S.unread + ")" : "")]);
+  return '<header><h1><a href="#" data-go="devices"><img src="/mdm/logo.png" alt="" style="height:26px;vertical-align:middle;margin-left:8px" onerror="this.style.display=\'none\'">ניהול מכשירים</a></h1><nav>' +
     nav.map(function (n) { return '<button data-go="' + n[0] + '" class="' + (S.view === n[0] || (S.view === "device" && n[0] === "devices") ? "on" : "") + '">' + n[1] + "</button>"; }).join("") +
-    '</nav><button class="b" id="logout">יציאה</button></header><main>' + inner + "</main>";
+    '</nav><span class="muted" style="font-size:13px" id="whoami"></span><button class="b" id="logout">יציאה</button></header><main>' + inner + "</main>";
 }
 function bindShell() {
   document.querySelectorAll("[data-go]").forEach(function (b) { b.onclick = function (e) { e.preventDefault(); go(b.dataset.go); }; });
-  var lo = $("logout"); if (lo) lo.onclick = async function () { await fetch(API + "/logout", { method: "POST" }); renderLogin(); };
+  var lo = $("logout"); if (lo) lo.onclick = async function () { await fetch(API + "/logout", { method: "POST" }); S.me = null; renderLogin(); };
+  var who = $("whoami"); if (who && S.me) who.textContent = S.me.name + (S.me.is_super ? " · מנהל ראשי" : "");
+}
+async function boot() {
+  try {
+    var me = await (await fetch(API + "/me", { credentials: "same-origin" })).json();
+    if (!me.account) return renderLogin();
+    S.me = { id: me.account.id, name: me.account.name, role: me.account.role, is_super: me.is_super };
+    go("devices");
+  } catch (e) { renderLogin(); }
 }
 function go(view, id) {
   closeScreen();
@@ -185,6 +263,9 @@ async function render() {
     if (S.view === "device") return await renderDevice();
     if (S.view === "library") return await renderLibrary();
     if (S.view === "updates") return await renderUpdates();
+    if (S.view === "agents") return await renderAgents();
+    if (S.view === "settings") return await renderSettings();
+    if (S.view === "messages") return await renderMessages();
     return await renderDevices();
   } catch (e) { if (e.message !== "login") console.error(e); }
 }
@@ -1204,12 +1285,124 @@ async function renderUpdates() {
   });
 }
 
+// ---------- agents (super only) ----------
+async function renderAgents() {
+  var d = await api("/accounts");
+  var site = location.origin + "/mdm";
+  var html = '<div class="card"><div class="row" style="margin-bottom:10px"><h2 class="grow" style="margin:0">סוכנים וחשבונות</h2><button class="b p" id="addacc">סוכן חדש</button></div>' +
+    '<div class="muted">כל סוכן מנהל רק את המכשירים שלו. מכשיר משתייך לסוכן לפי קוד השיוך שלו בהתקנה. אתה (מנהל ראשי) רואה ושולט בהכול.</div></div>';
+  html += '<div class="card">' + d.accounts.map(function (a) {
+    var limit = a.role === "super" ? "ללא הגבלה" : (a.active_devices + " / " + (a.device_limit || "∞"));
+    return '<div class="acc"><div class="grow"><div><b>' + h(a.name) + '</b>' + (a.role === "super" ? ' <span class="tag active">מנהל ראשי</span>' : "") + (a.disabled ? ' <span class="tag rejected">מושבת</span>' : "") + '</div>' +
+      '<div class="muted" style="font-size:13px">' + h(a.email) + " · מכשירים: " + limit + (a.role !== "super" ? ' · קוד שיוך: <span class="enroll">' + h(a.enroll_code) + "</span>" : "") + "</div></div>" +
+      (a.role !== "super" ? '<button class="b" data-edit="' + a.id + '">עריכה</button>' : "") + "</div>";
+  }).join("") + "</div>";
+  $("app").innerHTML = shell(html);
+  bindShell();
+  $("addacc").onclick = function () { accountDialog(null); };
+  document.querySelectorAll("[data-edit]").forEach(function (b) { b.onclick = function () { accountDialog(d.accounts.find(function (x) { return x.id === b.dataset.edit; })); }; });
+}
+function accountDialog(a) {
+  var site = location.origin + "/mdm";
+  var box = document.createElement("div"); box.className = "modal"; document.body.appendChild(box);
+  box.innerHTML = '<div class="card" style="max-width:440px;margin:8vh auto"><h2>' + (a ? "עריכת סוכן" : "סוכן חדש") + "</h2>" +
+    '<label class="muted">שם</label><input type="text" id="an" value="' + h(a ? a.name : "") + '">' +
+    '<label class="muted" style="margin-top:8px;display:block">מייל (לכניסה עם גוגל/קוד/סיסמה)</label><input type="email" id="ae" dir="ltr" value="' + h(a ? a.email : "") + '"' + (a ? " disabled" : "") + ">" +
+    '<label class="muted" style="margin-top:8px;display:block">מגבלת מכשירים (0 = ללא הגבלה)</label><input type="number" id="al" value="' + (a ? a.device_limit : 5) + '">' +
+    '<label class="muted" style="margin-top:8px;display:block">סיסמה ' + (a ? "(ריק = לא לשנות)" : "(לא חובה)") + '</label><input type="text" id="ap" dir="ltr" autocomplete="new-password">' +
+    (a ? '<div class="row" style="margin-top:10px"><span class="muted grow">קוד שיוך: <span class="enroll">' + h(a.enroll_code) + '</span></span><button class="b" id="aregen">קוד חדש</button></div>' +
+      '<div class="muted" style="font-size:12px;margin-top:6px">קישור התקנה: <span dir="ltr" class="code">' + h(site) + "?a=" + h(a.enroll_code) + '</span></div>' +
+      '<label class="row" style="margin-top:10px;cursor:pointer"><input type="checkbox" id="adis"' + (a.disabled ? " checked" : "") + "> חשבון מושבת</label>" : "") +
+    '<div class="row" style="margin-top:14px"><button class="b p" id="asave">שמירה</button>' + (a ? '<button class="b r" id="adel">מחיקה</button>' : "") + '<button class="b" id="ax">ביטול</button></div></div>';
+  box.querySelector("#ax").onclick = function () { box.remove(); };
+  if (a && box.querySelector("#aregen")) box.querySelector("#aregen").onclick = async function () {
+    if (!confirm("ליצור קוד שיוך חדש? מכשירים חדשים יצטרכו את הקוד החדש.")) return;
+    await api("/accounts/" + a.id, { body: { new_enroll: true } }); box.remove(); renderAgents();
+  };
+  box.querySelector("#asave").onclick = async function () {
+    var payload = { name: $("an").value.trim(), device_limit: +$("al").value };
+    if ($("ap").value) payload.password = $("ap").value;
+    try {
+      if (a) { if (box.querySelector("#adis")) payload.disabled = box.querySelector("#adis").checked; await api("/accounts/" + a.id, { body: payload }); }
+      else { payload.email = $("ae").value.trim(); var r = await api("/accounts", { body: payload }); }
+      box.remove(); renderAgents();
+    } catch (e) {}
+  };
+  if (a && box.querySelector("#adel")) box.querySelector("#adel").onclick = async function () {
+    if (!confirm("למחוק את הסוכן " + a.name + "? המכשירים שלו יישארו אך ללא שיוך.")) return;
+    await api("/accounts/" + a.id, { method: "DELETE" }); box.remove(); renderAgents();
+  };
+}
+
+// ---------- settings (super only) ----------
+async function renderSettings() {
+  var c = await api("/config");
+  function field(k, label, val, extra) { return '<label class="muted" style="display:block;margin-top:10px">' + label + '</label><input type="text" dir="ltr" id="cfg_' + k + '" value="' + h(val || "") + '"' + (extra || "") + ">"; }
+  $("app").innerHTML = shell(
+    '<div class="card"><h2>כניסה עם Google</h2><div class="muted">אותו מזהה של masechet עובד כאן (אותו דומיין). הדבק את ה-Client ID מ-Google Cloud.</div>' +
+    '<label class="switch" style="cursor:pointer;margin-top:8px"><span>הפעלת כניסה עם Google</span><label class="tg"><input type="checkbox" id="cfg_google_enabled"' + (c.google_enabled === "1" ? " checked" : "") + '><span></span></label></label>' +
+    field("google_client_id", "Google Client ID", c.google_client_id) + "</div>" +
+    '<div class="card"><h2>קוד למייל (Resend)</h2><div class="muted">אותו מפתח Resend של masechet עובד כאן (הדומיין smti.uk מאומת).</div>' +
+    '<label class="switch" style="cursor:pointer;margin-top:8px"><span>הפעלת כניסה בקוד למייל</span><label class="tg"><input type="checkbox" id="cfg_email_enabled"' + (c.email_enabled === "1" ? " checked" : "") + '><span></span></label></label>' +
+    '<label class="muted" style="display:block;margin-top:10px">מפתח Resend ' + (c.resend_api_key_set ? "(" + h(c.resend_api_key_hint) + " — ריק = לא לשנות)" : "") + '</label><input type="password" dir="ltr" id="cfg_resend_api_key" autocomplete="new-password">' +
+    field("mail_from", "כתובת השולח", c.mail_from) +
+    '<div class="row" style="margin-top:10px"><input type="email" id="testto" dir="ltr" placeholder="מייל לבדיקה" class="grow"><button class="b" id="testmail">שלח מייל בדיקה</button></div></div>' +
+    '<div class="card"><h2>מיתוג ויצירת קשר</h2>' +
+    field("brand_name", "שם המערכת", c.brand_name) +
+    field("brand_dev", "שורת הפיתוח (למשל: פותח על ידי שימי טרייטל)", c.brand_dev) +
+    field("contact_phone", "טלפון ליצירת קשר", c.contact_phone) +
+    field("contact_email", "מייל ליצירת קשר", c.contact_email) +
+    '<div class="muted" style="margin-top:8px">הלוגו מוצג בכל מקום. להחלפה פנה אליי.</div></div>' +
+    '<button class="b p" id="cfgsave" style="width:100%">שמירת כל ההגדרות</button>'
+  );
+  bindShell();
+  $("cfgsave").onclick = async function () {
+    var patch = {};
+    ["google_client_id", "mail_from", "brand_name", "brand_dev", "contact_phone", "contact_email"].forEach(function (k) { patch[k] = $("cfg_" + k).value.trim(); });
+    patch.google_enabled = $("cfg_google_enabled").checked ? "1" : "0";
+    patch.email_enabled = $("cfg_email_enabled").checked ? "1" : "0";
+    if ($("cfg_resend_api_key").value) patch.resend_api_key = $("cfg_resend_api_key").value.trim();
+    await api("/config", { body: patch }); toast("ההגדרות נשמרו");
+  };
+  $("testmail").onclick = async function () {
+    try { await api("/config/test-mail", { body: { to: $("testto").value.trim() } }); toast("נשלח מייל בדיקה"); } catch (e) {}
+  };
+}
+
+// ---------- messages / inquiries ----------
+async function renderMessages() {
+  var d = await api("/messages");
+  S.unread = d.unread;
+  var html = '<div class="card"><h2>פניות מהמכשירים</h2><div class="muted">הודעות שנשלחו מהאפליקציה שבמכשירים.</div></div>';
+  html += d.messages.length ? d.messages.map(function (m) {
+    return '<div class="msg ' + (m.read ? "" : "unread") + '"><div class="row"><b class="grow">' + h(m.from_name || "מכשיר") + (m.device_name ? " · " + h(m.device_name) : "") + '</b><span class="muted" style="font-size:12px">' + ago(m.created_at) + "</span></div>" +
+      (m.account_name ? '<div class="muted" style="font-size:12px">סוכן: ' + h(m.account_name) + "</div>" : "") +
+      '<div style="margin:6px 0;white-space:pre-wrap">' + h(m.text) + "</div>" +
+      (m.from_contact ? '<div class="muted" style="font-size:13px">ליצירת קשר: <span dir="ltr">' + h(m.from_contact) + "</span></div>" : "") +
+      (m.reply ? '<div class="banner" style="margin-top:6px;color:var(--text)"><b>תשובה:</b> ' + h(m.reply) + "</div>" : "") +
+      '<div class="row" style="margin-top:8px">' + (m.read ? "" : '<button class="b" data-read="' + m.id + '">סמן כנקרא</button>') + '<button class="b" data-reply="' + m.id + '">תשובה</button></div></div>';
+  }).join("") : '<div class="card empty">אין פניות</div>';
+  $("app").innerHTML = shell(html);
+  bindShell();
+  document.querySelectorAll("[data-read]").forEach(function (b) { b.onclick = async function () { await api("/messages/" + b.dataset.read, { body: {} }); renderMessages(); }; });
+  document.querySelectorAll("[data-reply]").forEach(function (b) { b.onclick = async function () { var t = prompt("תשובה לפנייה (נשמרת לתיעוד):"); if (t) { await api("/messages/" + b.dataset.reply, { body: { reply: t } }); renderMessages(); } }; });
+}
+
 // ---------- start ----------
-(function () {
+(async function () {
   var m = location.hash.match(/^#device\/([A-Za-z0-9-]+)/);
   if (m) { S.view = "device"; S.device = m[1]; }
-  else if (/^#(library|updates)$/.test(location.hash)) S.view = location.hash.slice(1);
+  else if (/^#(library|updates|agents|settings|messages)$/.test(location.hash)) S.view = location.hash.slice(1);
+  // Need to know who is logged in (for the nav and super-only screens).
+  try {
+    var me = await (await fetch(API + "/me", { credentials: "same-origin" })).json();
+    if (!me.account) { renderLogin(); return startTimers(); }
+    S.me = { id: me.account.id, name: me.account.name, role: me.account.role, is_super: me.is_super };
+  } catch (e) { renderLogin(); return startTimers(); }
   render();
+  startTimers();
+})();
+function startTimers() {
   // Keep lists fresh (not while typing).
   setInterval(function () {
     if (document.hidden || document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
@@ -1217,7 +1410,7 @@ async function renderUpdates() {
   }, 10000);
   // Live view of a device: pick up changes from the device (installs, removals, results) every 4 seconds.
   setInterval(liveDevice, 4000);
-})();
+}
 </script>
 </body>
 </html>
