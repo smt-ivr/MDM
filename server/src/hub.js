@@ -137,10 +137,10 @@ function randomCode() {
 // Config (Google login, Resend email, branding). Stored in settings as cfg:*.
 const CONFIG_FIELDS = {
   google_enabled: { max: 1 },
-  google_client_id: { max: 200 },
+  google_client_id: { max: 200, keep: true },
   email_enabled: { max: 1 },
   resend_api_key: { max: 200, secret: true },
-  mail_from: { max: 200 },
+  mail_from: { max: 200, keep: true },
   brand_name: { max: 80 },
   brand_dev: { max: 120 },
   contact_phone: { max: 40 },
@@ -328,7 +328,7 @@ export class Hub extends DurableObject {
       if (!(k in patch)) continue;
       const v = patch[k];
       // Keep an existing secret when the field comes back empty (the panel never shows secrets).
-      if (CONFIG_FIELDS[k].secret && (v == null || v === "")) continue;
+      if ((CONFIG_FIELDS[k].secret || CONFIG_FIELDS[k].keep) && (v == null || v === "")) continue;
       this.setSetting("cfg:" + k, clip(v, CONFIG_FIELDS[k].max) || "");
     }
     return { ok: true };

@@ -83,11 +83,20 @@ th{color:var(--muted);font-weight:500;font-size:13px}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#1b1f24;color:#fff;padding:10px 18px;border-radius:10px;opacity:0;transition:.2s;pointer-events:none;z-index:20;max-width:90vw}
 #toast.show{opacity:1}
 .empty{padding:26px;text-align:center;color:var(--muted)}
-.login{max-width:360px;margin:9vh auto}
-.orline{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;margin:16px 0}
+.loginwrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:
+  radial-gradient(1200px 500px at 50% -10%, color-mix(in srgb, var(--blue) 18%, transparent), transparent)}
+.logincard{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:32px 26px;box-shadow:0 20px 50px -24px rgba(0,0,0,.35);text-align:center}
+.loginlogo{width:72px;height:72px;margin:0 auto 14px;border-radius:18px;background:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px -8px rgba(31,78,121,.5);font-weight:800;color:var(--blue)}
+.loginlogo img{width:52px;height:52px;object-fit:contain}
+.loginbrand{margin:0;font-size:24px;color:var(--text)}
+.logindev{color:var(--muted);font-size:13px;margin:2px 0 22px}
+.gbtn{display:flex;justify-content:center;min-height:44px;margin-bottom:4px}
+.loginbtn{width:100%;margin-top:14px;height:48px;font-size:17px;border-radius:11px}
+.logincard input{text-align:center;height:46px;border-radius:11px}
+.orline{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px;margin:18px 0}
 .orline:before,.orline:after{content:"";flex:1;height:1px;background:var(--line)}
-.logtabs{display:flex;gap:6px;margin-bottom:12px}
-.logtabs button{flex:1;padding:8px;border:1px solid var(--line);background:var(--card);border-radius:9px;font:inherit;color:var(--muted);cursor:pointer}
+.logtabs{display:flex;gap:6px;margin-bottom:14px}
+.logtabs button{flex:1;padding:9px;border:1px solid var(--line);background:var(--bg);border-radius:10px;font:inherit;color:var(--muted);cursor:pointer}
 .logtabs button.on{background:var(--blue);border-color:var(--blue);color:#fff}
 @media (prefers-color-scheme:dark){.logtabs button.on{color:#0d1117}}
 .acc{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
@@ -169,23 +178,27 @@ async function authPost(path, bodyObj) {
 async function renderLogin() {
   var opt = {};
   try { opt = await (await fetch(API + "/auth/options", { credentials: "same-origin" })).json(); } catch (e) {}
+  S.loginOpt = opt;
   var brand = opt.brand_name || "SMT MDM";
   $("app").innerHTML =
-    '<div class="login card" style="text-align:center">' +
-    '<img src="/mdm/logo.png" alt="" style="width:64px;height:64px;border-radius:14px;margin-bottom:8px" onerror="this.style.display=\'none\'">' +
-    '<h2 style="margin:0 0 2px">' + h(brand) + '</h2><div class="muted" style="margin-bottom:16px">' + h(opt.brand_dev || "") + '</div>' +
+    '<div class="loginwrap"><div class="logincard">' +
+    '<div class="loginlogo"><img src="/mdm/logo.png" alt="" onerror="this.parentNode.textContent=\'SMT\'"></div>' +
+    '<h1 class="loginbrand">' + h(brand) + '</h1><div class="logindev">' + h(opt.brand_dev || "") + '</div>' +
+    (opt.google_client_id ? '<div id="gbtn" class="gbtn"></div><div class="orline"><span>או בעזרת מייל</span></div>' : "") +
     '<div id="loginbox"></div>' +
-    (opt.google_client_id ? '<div class="orline"><span>או</span></div><div id="gbtn" style="display:flex;justify-content:center"></div>' : "") +
-    '</div>';
+    '</div></div>';
   renderPasswordLogin(opt);
   if (opt.google_client_id) loadGoogle(opt.google_client_id);
 }
+function loginTabs(mode, opt) {
+  if (!opt.email_enabled) return "";
+  return '<div class="logtabs"><button class="' + (mode === "pw" ? "on" : "") + '" id="tabpw">סיסמה</button><button class="' + (mode === "em" ? "on" : "") + '" id="tabem">קוד למייל</button></div>';
+}
 function renderPasswordLogin(opt) {
-  var tabs = opt.email_enabled ? '<div class="logtabs"><button class="on" id="tabpw">סיסמה</button><button id="tabem">קוד למייל</button></div>' : "";
-  $("loginbox").innerHTML = tabs +
-    '<form id="lf" autocomplete="on"><input type="email" id="lemail" placeholder="מייל" autocomplete="username" style="margin-bottom:8px">' +
-    '<input type="password" id="pw" placeholder="סיסמה" autocomplete="current-password">' +
-    '<button class="b p" style="width:100%;margin-top:10px">כניסה</button></form>';
+  $("loginbox").innerHTML = loginTabs("pw", opt) +
+    '<form id="lf" autocomplete="on"><input type="email" id="lemail" placeholder="כתובת מייל" autocomplete="username">' +
+    '<input type="password" id="pw" placeholder="סיסמה" autocomplete="current-password" style="margin-top:10px">' +
+    '<button class="b p loginbtn">כניסה</button></form>';
   if (opt.email_enabled) {
     $("tabpw").onclick = function () { renderPasswordLogin(opt); };
     $("tabem").onclick = function () { renderEmailLogin(opt); };
@@ -197,8 +210,8 @@ function renderPasswordLogin(opt) {
   };
 }
 function renderEmailLogin(opt) {
-  $("loginbox").innerHTML = '<div class="logtabs"><button id="tabpw">סיסמה</button><button class="on" id="tabem">קוד למייל</button></div>' +
-    '<form id="ef"><input type="email" id="eemail" placeholder="מייל" autocomplete="username"><button class="b" style="width:100%;margin-top:10px">שלח קוד</button></form>' +
+  $("loginbox").innerHTML = loginTabs("em", opt) +
+    '<form id="ef"><input type="email" id="eemail" placeholder="כתובת מייל" autocomplete="username"><button class="b loginbtn">שלח קוד</button></form>' +
     '<div id="codebox"></div>';
   $("tabpw").onclick = function () { renderPasswordLogin(opt); };
   $("tabem").onclick = function () { renderEmailLogin(opt); };
@@ -207,7 +220,7 @@ function renderEmailLogin(opt) {
     var email = $("eemail").value.trim();
     try { await authPost("/auth/email/start", { email: email }); } catch (err) {}
     toast("אם המייל רשום, נשלח אליו קוד");
-    $("codebox").innerHTML = '<form id="cf" style="margin-top:10px"><input type="text" id="ecode" inputmode="numeric" placeholder="קוד בן 6 ספרות" autofocus><button class="b p" style="width:100%;margin-top:10px">כניסה</button></form>';
+    $("codebox").innerHTML = '<form id="cf"><input type="text" id="ecode" inputmode="numeric" placeholder="קוד בן 6 ספרות" autofocus style="margin-top:10px;text-align:center;letter-spacing:4px;font-size:20px"><button class="b p loginbtn">כניסה</button></form>';
     $("cf").onsubmit = async function (ev) {
       ev.preventDefault();
       try { await authPost("/auth/email/verify", { email: email, code: $("ecode").value }); boot(); }
@@ -221,13 +234,18 @@ function loadGoogle(clientId) {
       google.accounts.id.initialize({ client_id: clientId, callback: async function (resp) {
         try { await authPost("/auth/google", { credential: resp.credential }); boot(); } catch (err) { toast(err.message); }
       } });
-      google.accounts.id.renderButton($("gbtn"), { theme: "outline", size: "large", text: "continue_with", locale: "he" });
+      var w = Math.min(320, Math.max(220, ($("gbtn") || {}).offsetWidth || 300));
+      google.accounts.id.renderButton($("gbtn"), { theme: "filled_blue", size: "large", text: "continue_with", locale: "he", width: w });
     } catch (e) {}
   }
-  if (window.google && google.accounts) return init();
-  var s = document.createElement("script");
-  s.src = "https://accounts.google.com/gsi/client"; s.async = true; s.onload = init;
-  document.head.appendChild(s);
+  if (window.google && google.accounts && google.accounts.id) return init();
+  if (!document.getElementById("gsiscript")) {
+    var s = document.createElement("script");
+    s.id = "gsiscript"; s.src = "https://accounts.google.com/gsi/client"; s.async = true; s.onload = init;
+    document.head.appendChild(s);
+  } else {
+    setTimeout(init, 600);
+  }
 }
 
 // ---------- shell ----------
