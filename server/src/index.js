@@ -445,6 +445,13 @@ export default {
       const p = path.slice("/api/admin".length);
 
       if (p === "/me" && method === "GET") return json({ account: acct, is_super: isSuper });
+      if (p === "/me/password" && method === "POST") {
+        const b = await body(req);
+        if (!b.password || String(b.password).length < 4) return json({ error: "סיסמה קצרה מדי (לפחות 4)" }, 400);
+        const pass = await hashPassword(String(b.password));
+        await h.updateAccount(acct.id, { pass_hash: pass.hash, pass_salt: pass.salt });
+        return json({ ok: true });
+      }
 
       if (p === "/devices" && method === "GET") return json(await h.listDevices(acct));
       m = p.match(/^\/devices\/([A-Za-z0-9-]+)(?:\/([a-z_]+))?$/);

@@ -237,11 +237,22 @@ function shell(inner) {
   nav.push(["library", "התקנות"], ["updates", "עדכונים"], ["messages", "פניות" + (S.unread ? " (" + S.unread + ")" : "")]);
   return '<header><h1><a href="#" data-go="devices"><img src="/mdm/logo.png" alt="" style="height:26px;vertical-align:middle;margin-left:8px" onerror="this.style.display=\'none\'">ניהול מכשירים</a></h1><nav>' +
     nav.map(function (n) { return '<button data-go="' + n[0] + '" class="' + (S.view === n[0] || (S.view === "device" && n[0] === "devices") ? "on" : "") + '">' + n[1] + "</button>"; }).join("") +
-    '</nav><span class="muted" style="font-size:13px" id="whoami"></span><button class="b" id="logout">יציאה</button></header><main>' + inner + "</main>";
+    '</nav><span class="muted" style="font-size:13px" id="whoami"></span><button class="b" id="mypass">סיסמה</button><button class="b" id="logout">יציאה</button></header><main>' + inner + "</main>";
 }
 function bindShell() {
   document.querySelectorAll("[data-go]").forEach(function (b) { b.onclick = function (e) { e.preventDefault(); go(b.dataset.go); }; });
   var lo = $("logout"); if (lo) lo.onclick = async function () { await fetch(API + "/logout", { method: "POST" }); S.me = null; renderLogin(); };
+  var mp = $("mypass"); if (mp) mp.onclick = function () {
+    var box = document.createElement("div"); box.className = "modal"; document.body.appendChild(box);
+    box.innerHTML = '<div class="card" style="max-width:360px;margin:14vh auto"><h2>שינוי הסיסמה שלי</h2>' +
+      '<div class="muted" style="font-size:13px">' + h(S.me ? S.me.name + " · " : "") + '</div>' +
+      '<input type="password" id="np" dir="ltr" placeholder="סיסמה חדשה" autocomplete="new-password" style="margin-top:8px">' +
+      '<div class="row" style="margin-top:12px"><button class="b p" id="nps">שמירה</button><button class="b" id="npx">ביטול</button></div></div>';
+    box.querySelector("#npx").onclick = function () { box.remove(); };
+    box.querySelector("#nps").onclick = async function () {
+      try { await api("/me/password", { body: { password: box.querySelector("#np").value } }); box.remove(); toast("הסיסמה עודכנה"); } catch (e) {}
+    };
+  };
   var who = $("whoami"); if (who && S.me) who.textContent = S.me.name + (S.me.is_super ? " · מנהל ראשי" : "");
 }
 async function boot() {
