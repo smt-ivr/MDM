@@ -196,7 +196,10 @@ export default {
     // ----- public pages and files -----
     if (path === "/" && method === "GET") {
       const rel = await h.latestRelease();
-      return html(landingPage(rel));
+      const cfg = await h.getConfig();
+      const code = (url.searchParams.get("a") || "").trim();
+      const acc = code ? await h.accountByEnroll(code) : null;
+      return html(landingPage(rel, cfg, acc ? acc.enroll_code : null));
     }
     if (path === "/admin" && method === "GET") return html(adminHtml);
     if (path === "/app.apk" && method === "GET") {

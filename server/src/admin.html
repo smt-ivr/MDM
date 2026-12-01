@@ -1089,7 +1089,8 @@ function tabInfo() {
     "<div><b>VPN</b>" + (i.vpn ? "פעיל" : "לא") + "</div>" +
     "<div><b>DNS</b>" + h(i.dns || "רגיל") + "</div>" +
     "<div><b>אחסון פנוי</b>" + gb(i.storageFree) + " מתוך " + gb(i.storageTotal) + "</div>" +
-    "<div><b>אנדרואיד</b>" + h(d.android) + "</div></div>";
+    "<div><b>אנדרואיד</b>" + h(d.android) + "</div>" +
+    (i.filter ? '<div><b>סינון</b><span class="ok">' + h(i.filter) + "</span></div>" : "") + "</div>";
   $("tabbody").innerHTML = html;
   $("locate").onclick = async function () {
     await api("/devices/" + d.id + "/command", { body: { type: "locate" } });

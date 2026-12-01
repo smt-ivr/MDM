@@ -291,6 +291,8 @@ public class AgentService extends Service {
         b.put("sdk", Build.VERSION.SDK_INT);
         b.put("versionCode", BuildConfigCompat.versionCode(this));
         b.put("versionName", BuildConfigCompat.versionName(this));
+        String enroll = Prefs.get(this, "enroll");
+        if (enroll != null) b.put("enroll", enroll);
         JSONObject r = Net.post(this, "/api/device/register", b);
         if (r.has("error")) throw new Exception(r.optString("error"));
         Prefs.put(this, "token", r.getString("token"));

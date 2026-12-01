@@ -75,6 +75,8 @@ public final class DeviceInfo {
                     o.put("callCodes", rm.isRoleHeld(android.app.role.RoleManager.ROLE_CALL_REDIRECTION));
                 }
             }
+            String filter = Filters.detect();
+            if (filter != null) o.put("filter", filter);
             o.put("remote", RemoteAccess.enabled(c));
             o.put("cam", c.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED);
             Usage.fill(c, o);

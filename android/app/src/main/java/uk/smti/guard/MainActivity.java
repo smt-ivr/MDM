@@ -77,9 +77,25 @@ public class MainActivity extends Activity {
 
     private void render() {
         root.removeAllViews();
-        TextView title = text("SMT MDM", 26, true);
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, px(4), 0, px(8));
+        android.widget.ImageView logo = new android.widget.ImageView(this);
+        logo.setImageResource(R.drawable.smt_logo);
+        head.addView(logo, new LinearLayout.LayoutParams(px(44), px(44)));
+        LinearLayout ht = new LinearLayout(this);
+        ht.setOrientation(LinearLayout.VERTICAL);
+        ht.setPadding(px(10), 0, 0, 0);
+        TextView title = text("SMT MDM", 24, true);
         title.setTextColor(BLUE);
-        root.addView(title);
+        title.setPadding(0, 0, 0, 0);
+        TextView dev = text("פותח על ידי שימי טרייטל", 12, false);
+        dev.setTextColor(0xFF5D6876);
+        dev.setPadding(0, 0, 0, 0);
+        ht.addView(title);
+        ht.addView(dev);
+        head.addView(ht);
+        root.addView(head);
         if (Owner.isOwner(this)) renderManaged();
         else renderSetup();
     }
@@ -102,6 +118,14 @@ public class MainActivity extends Activity {
         name.setText(saved == null ? Build.MODEL : saved);
         name.setSingleLine();
         c1.addView(name);
+        c1.addView(text("קוד סוכן (אם קיבלת)", 15, true));
+        EditText enroll = new EditText(this);
+        enroll.setHint("לא חובה");
+        String savedEnroll = Prefs.get(this, "enroll");
+        if (savedEnroll != null) enroll.setText(savedEnroll);
+        enroll.setSingleLine();
+        enroll.setAllCaps(true);
+        c1.addView(enroll);
         root.addView(c1);
 
         root.addView(card(text(
@@ -115,6 +139,7 @@ public class MainActivity extends Activity {
         Button start = button("התחל", true);
         start.setOnClickListener(v -> {
             Prefs.put(this, "name", name.getText().toString().trim());
+            saveEnroll(enroll);
             ActivationService.begin(this);
             try {
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -133,6 +158,7 @@ public class MainActivity extends Activity {
         Button send = button("שלח קוד", false);
         send.setOnClickListener(v -> {
             Prefs.put(this, "name", name.getText().toString().trim());
+            saveEnroll(enroll);
             ActivationService.sendCode(this, code.getText().toString());
         });
         c2.addView(send);
@@ -262,6 +288,10 @@ public class MainActivity extends Activity {
         });
         root.addView(sync);
 
+        Button contact = button("יצירת קשר עם המנהל", false);
+        contact.setOnClickListener(v -> startActivity(new Intent(this, ContactActivity.class)));
+        root.addView(contact);
+
         // Release with the code shown in the admin panel (works without internet), folded away.
         TextView more = text("שחרור המכשיר עם קוד שחרור ›", 14, false);
         more.setTextColor(0xFF5D6876);
@@ -313,6 +343,11 @@ public class MainActivity extends Activity {
             AgentService.syncSoon(this);
             render();
         }
+    }
+
+    private void saveEnroll(EditText enroll) {
+        String e = enroll.getText().toString().trim().toUpperCase().replaceAll("[^A-Z0-9]", "");
+        Prefs.put(this, "enroll", e.isEmpty() ? null : e);
     }
 
     /** PIN for the on-device management screen. 5 wrong tries lock it for 5 minutes. */
