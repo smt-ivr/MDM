@@ -79,6 +79,8 @@ export const DEFAULT_POLICY = {
   remote_camera: false, // the admin may view the camera
   remote_notice: false, // show a notice on the device while its screen is watched
   agent_always: true, // the agent runs all the time (instant changes); off = wakes every 15 minutes, nothing stays running
+  // guard mode (no device owner): which Settings screens to auto-close
+  blocked_settings: [],
   // managing from the device itself
   local_admin: false, // a management screen inside the app, behind a PIN
   local_pin: "",
@@ -86,7 +88,7 @@ export const DEFAULT_POLICY = {
 };
 
 const POLICY_STRINGS = ["kiosk_pkg", "wifi_allowed", "vpn_pkg", "private_dns", "proxy", "local_pin", "net_mode", "dns_block", "dns_upstream", "open_code", "admin_reply"];
-const POLICY_LISTS = ["dial_codes", "net_apps", "protect_apps", "no_uninstall_apps", "no_control_apps", "no_disable_apps", "kiosk_apps", "app_rules", "schedules"];
+const POLICY_LISTS = ["dial_codes", "net_apps", "protect_apps", "no_uninstall_apps", "no_control_apps", "no_disable_apps", "kiosk_apps", "app_rules", "schedules", "blocked_settings"];
 
 function cleanList(k, v) {
   if (!Array.isArray(v)) return [];

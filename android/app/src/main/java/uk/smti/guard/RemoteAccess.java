@@ -33,6 +33,10 @@ public class RemoteAccess extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
+        try {
+            Guard.onEvent(this, event);
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override

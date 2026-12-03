@@ -564,9 +564,24 @@ function tabPolicy() {
       html += '<div class="switch"><div><div>' + h(x[1]) + "</div>" + desc + '</div><label class="tg"><input type="checkbox" data-k="' + x[0] + '"' + (p[x[0]] ? " checked" : "") + (x[3] === "danger" ? ' data-danger="1"' : "") + "><span></span></label></div>";
     }
   });
+  // Block Settings screens (works in guard mode on devices without full admin, e.g. Qin J36).
+  var SET = [["developer", "אפשרויות למפתחים"], ["accessibility", "נגישות"], ["device_admin", "מנהלי התקן"], ["apps", "ניהול אפליקציות"], ["security", "אבטחה / נעילת מסך"], ["unknown", "התקנת אפליקציות לא מוכרות"], ["reset", "איפוס יצרן"], ["accounts", "חשבונות"], ["network", "רשת ו‑Wi‑Fi"], ["vpn", "VPN"], ["date", "תאריך ושעה"], ["all_settings", "חסום את כל ההגדרות"]];
+  var bset = p.blocked_settings || [];
+  html += '<div class="sec">חסימת מסכי הגדרות</div><div class="muted">כשהמשתמש נכנס למסך מסומן — הוא נסגר מיד. חוסם כניסה למקומות רגישים בהגדרות (עובד גם במכשירים בלי הרשאת ניהול מלאה).</div>';
+  SET.forEach(function (x) {
+    html += '<div class="switch"><div>' + h(x[1]) + '</div><label class="tg"><input type="checkbox" data-set="' + x[0] + '"' + (bset.indexOf(x[0]) >= 0 ? " checked" : "") + "><span></span></label></div>";
+  });
   html = '<div class="row" style="margin-bottom:6px"><span class="muted grow">כל שינוי נשלח למכשיר מיד.</span><button class="b" id="copyset">העתקת ההגדרות למכשירים אחרים</button></div>' + html;
   $("tabbody").innerHTML = html;
   $("copyset").onclick = copyDialog;
+  document.querySelectorAll("[data-set]").forEach(function (c) {
+    c.onchange = async function () {
+      var l = (pol().blocked_settings || []).slice(), i = l.indexOf(c.dataset.set);
+      if (c.checked && i < 0) l.push(c.dataset.set);
+      if (!c.checked && i >= 0) l.splice(i, 1);
+      try { await savePolicy({ blocked_settings: l }); } catch (e) { c.checked = !c.checked; }
+    };
+  });
   async function save(k, v) {
     if (k === "local_pin" && v && !/^[0-9]{4,12}$/.test(v)) { toast("הקוד צריך להיות 4 עד 12 ספרות"); return; }
     var b = {}; b[k] = v;

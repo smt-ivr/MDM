@@ -1,0 +1,194 @@
+package uk.smti.guard;
+
+import android.accessibilityservice.AccessibilityService;
+import android.content.Context;
+import android.content.Intent;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Enforcement without Device Owner ("guard mode"): an accessibility service closes blocked apps,
+ * blocked Settings screens, and the app's own uninstall/disable pages, and keeps a kiosk.
+ * This is what runs on devices where Device Owner cannot be set (e.g. Qin J36).
+ */
+public final class Guard {
+
+    private Guard() {
+    }
+
+    // Settings screens that can be blocked, each with words that identify them (Hebrew + English).
+    static final String[][] SETTINGS_KEYS = {
+            {"developer", "אפשרויות למפתחים", "מפתחים", "developer options", "debugging", "ניפוי"},
+            {"accessibility", "נגישות", "accessibility"},
+            {"device_admin", "מנהלי התקן", "אפליקציות מנהל", "device admin", "device administrators"},
+            {"apps", "אפליקציות", "ניהול אפליקציות", "apps", "manage apps", "application"},
+            {"security", "אבטחה", "security", "ביומטרי", "נעילת מסך"},
+            {"unknown", "מקורות לא ידועים", "התקנת אפליקציות לא מוכרות", "unknown sources", "install unknown"},
+            {"reset", "איפוס", "גיבוי ואיפוס", "reset", "factory"},
+            {"accounts", "חשבונות", "accounts", "סנכרון"},
+            {"network", "רשת ואינטרנט", "wifi", "wi-fi", "רשתות", "network"},
+            {"vpn", "vpn"},
+            {"date", "תאריך ושעה", "date & time", "date and time"},
+            {"all_settings", "הגדרות", "settings"}, // block the whole Settings app
+    };
+
+    private static long lastAct;
+
+    /** Called from the accessibility service on window changes. */
+    public static void onEvent(AccessibilityService svc, AccessibilityEvent event) {
+        if (!JobEnabled(svc)) return;
+        if (event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                && event.getEventType() != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return;
+        CharSequence pkgCs = event.getPackageName();
+        String pkg = pkgCs == null ? "" : pkgCs.toString();
+        if (pkg.isEmpty() || pkg.equals(svc.getPackageName())) return;
+
+        JSONObject p = Prefs.policy(svc);
+        if (p == null) return;
+
+        // 1) self-protection: block our own uninstall / force-stop / accessibility-off pages
+        if (isSettings(pkg)) {
+            String screen = screenText(svc);
+            if (screen != null) {
+                String low = screen.toLowerCase();
+                // Our app's details / uninstall / disable page
+                if ((low.contains("smt") || screen.contains("ניהול המכשיר") || low.contains("uk.smti"))
+                        && (low.contains("הסר") || low.contains("uninstall") || low.contains("כפה") || low.contains("force stop") || low.contains("השבת") || low.contains("disable"))) {
+                    back(svc);
+                    return;
+                }
+                // Blocked settings screens the admin chose
+                if (matchesBlockedSettings(p, low)) {
+                    back(svc);
+                    return;
+                }
+            }
+        }
+
+        // 2) kiosk: only the chosen apps (+ system) are allowed
+        JSONArray kiosk = p.optJSONArray("kiosk_apps");
+        if (kiosk != null && kiosk.length() > 0) {
+            Set<String> ok = toSet(kiosk);
+            ok.add(svc.getPackageName());
+            ok.addAll(Apps.essential(svc));
+            if (!ok.contains(pkg)) {
+                home(svc);
+                return;
+            }
+            return;
+        }
+
+        // 3) blocked apps: close them
+        if (blockedSet(svc, p).contains(pkg) && !allowedSet(p).contains(pkg)) {
+            home(svc);
+        }
+    }
+
+    /**
+     * Guard enforces only when EVERYTHING is ready — never blocks mid-setup, so the user can't lock
+     * himself out: guard mode chosen, device approved, accessibility on, and device admin active.
+     */
+    static boolean JobEnabled(Context c) {
+        if (Owner.isOwner(c)) return false; // owner mode enforces by hiding apps instead
+        if (!"1".equals(Prefs.get(c, "guard"))) return false;
+        if (!"active".equals(Prefs.get(c, "status"))) return false;
+        if (!RemoteAccess.enabled(c)) return false;        // accessibility on
+        if (!AdminReceiver.isAdminActive(c)) return false; // device admin on
+        return true;
+    }
+
+    /** All permissions guard needs are granted. */
+    public static boolean ready(Context c) {
+        return RemoteAccess.enabled(c) && AdminReceiver.isAdminActive(c);
+    }
+
+    static Set<String> blockedSet(Context c, JSONObject p) {
+        Set<String> s = toSet(p.optJSONArray("blocked"));
+        s.addAll(DialCodeReceiver.blocked(c));
+        return s;
+    }
+
+    static Set<String> allowedSet(JSONObject p) {
+        return toSet(p.optJSONArray("allowed"));
+    }
+
+    static boolean matchesBlockedSettings(JSONObject p, String screenLow) {
+        JSONArray bs = p.optJSONArray("blocked_settings");
+        if (bs == null) return false;
+        Set<String> tokens = toSet(bs);
+        for (String[] row : SETTINGS_KEYS) {
+            if (!tokens.contains(row[0])) continue;
+            for (int i = 1; i < row.length; i++) {
+                if (screenLow.contains(row[i].toLowerCase())) return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean isSettings(String pkg) {
+        return pkg.contains("settings") || pkg.equals("com.android.settings");
+    }
+
+    /** Text shown on the current screen (title + visible text), for matching. */
+    static String screenText(AccessibilityService svc) {
+        try {
+            AccessibilityNodeInfo root = svc.getRootInActiveWindow();
+            if (root == null) return null;
+            StringBuilder sb = new StringBuilder();
+            collect(root, sb, 0);
+            root.recycle();
+            return sb.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void collect(AccessibilityNodeInfo n, StringBuilder sb, int depth) {
+        if (n == null || depth > 6 || sb.length() > 2000) return;
+        CharSequence t = n.getText();
+        if (t != null) sb.append(t).append(' ');
+        CharSequence d = n.getContentDescription();
+        if (d != null) sb.append(d).append(' ');
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo c = n.getChild(i);
+            if (c != null) {
+                collect(c, sb, depth + 1);
+                c.recycle();
+            }
+        }
+    }
+
+    private static void home(AccessibilityService svc) {
+        act();
+        svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME);
+    }
+
+    private static void back(AccessibilityService svc) {
+        act();
+        svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+    }
+
+    private static void act() {
+        lastAct = System.currentTimeMillis();
+    }
+
+    static Set<String> toSet(JSONArray a) {
+        Set<String> s = new HashSet<>();
+        if (a != null) for (int i = 0; i < a.length(); i++) if (!a.optString(i).isEmpty()) s.add(a.optString(i));
+        return s;
+    }
+
+    static List<String> settingsTokens() {
+        List<String> out = new ArrayList<>();
+        for (String[] r : SETTINGS_KEYS) out.add(r[0]);
+        return out;
+    }
+}

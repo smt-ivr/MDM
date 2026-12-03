@@ -266,8 +266,13 @@ public class AgentService extends Service {
 
     // ---------------------------------------------------------------
 
+    /** The agent runs when it manages the device: either Device Owner, or guard mode (no owner). */
+    private boolean active() {
+        return Owner.isOwner(this) || "1".equals(Prefs.get(this, "guard"));
+    }
+
     private void syncNow() {
-        if (!Owner.isOwner(this)) return;
+        if (!active()) return;
         try {
             if (Prefs.get(this, "token") == null) register();
             sync();
@@ -307,7 +312,8 @@ public class AgentService extends Service {
         JSONObject b = new JSONObject();
         b.put("versionCode", BuildConfigCompat.versionCode(this));
         b.put("versionName", BuildConfigCompat.versionName(this));
-        b.put("isOwner", true);
+        b.put("isOwner", Owner.isOwner(this));
+        b.put("guard", "1".equals(Prefs.get(this, "guard")));
         String hash = Apps.hash(this);
         b.put("appsHash", hash);
         boolean sendApps = !hash.equals(Prefs.get(this, "sent_apps_hash")) || "1".equals(Prefs.get(this, "force_apps"));
@@ -385,7 +391,7 @@ public class AgentService extends Service {
             Prefs.put(this, "policy", policy.toString());
             Prefs.clearTemp(this);
             try {
-                Prefs.put(this, "apply_error", Owner.apply(this, policy));
+                if (Owner.isOwner(this)) Prefs.put(this, "apply_error", Owner.apply(this, policy));
             } catch (Throwable t) {
                 Prefs.put(this, "apply_error", "apply: " + t);
             }

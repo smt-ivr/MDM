@@ -97,6 +97,7 @@ public class MainActivity extends Activity {
         head.addView(ht);
         root.addView(head);
         if (Owner.isOwner(this)) renderManaged();
+        else if ("1".equals(Prefs.get(this, "guard"))) renderGuard();
         else renderSetup();
     }
 
@@ -164,6 +165,21 @@ public class MainActivity extends Activity {
         c2.addView(send);
         root.addView(c2);
 
+        // Guard mode: for devices where Device Owner cannot be set (e.g. Qin J36). No ADB, no root.
+        LinearLayout gc = cardBox();
+        gc.addView(text("מצב שומר — בלי הרשאת ניהול מלאה", 15, true));
+        gc.addView(text("למכשירים שאי אפשר להפעיל בהם מצב מפתחים. החסימה עובדת דרך שירות נגישות + הרשאת ניהול רגילה. בלי מחשב ובלי רוט.", 13, false));
+        Button guardBtn = button("הפעלת מצב שומר", true);
+        guardBtn.setOnClickListener(v -> {
+            Prefs.put(this, "name", name.getText().toString().trim());
+            saveEnroll(enroll);
+            Prefs.put(this, "guard", "1");
+            AgentService.start(this);
+            render();
+        });
+        gc.addView(guardBtn);
+        root.addView(gc);
+
         // Root path: for devices where developer options won't enable (e.g. some Xiaomi). One tap, no ADB.
         LinearLayout c3 = cardBox();
         c3.addView(text("יש רוט? הפעלה בלחיצה אחת", 15, true));
@@ -189,6 +205,126 @@ public class MainActivity extends Activity {
             s.setTextColor(st.startsWith("שגיאה") ? 0xFFB3261E : BLUE);
             root.addView(card(s));
         }
+    }
+
+    // ---------------- guard mode (no device owner) ----------------
+
+    private void renderGuard() {
+        boolean acc = RemoteAccess.enabled(this);
+        boolean admin = AdminReceiver.isAdminActive(this);
+        boolean ready = acc && admin;
+        String status = Prefs.get(this, "status");
+        boolean enforcing = ready && "active".equals(status);
+
+        LinearLayout hero = cardBox();
+        hero.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView st = text(enforcing ? "השמירה פעילה" : !"active".equals(status) ? "ממתין לאישור בממשק הניהול" : "ממתין להפעלת כל ההרשאות", 20, true);
+        st.setTextColor(enforcing ? 0xFF1E7B34 : 0xFFB26A00);
+        st.setGravity(Gravity.CENTER);
+        hero.addView(st);
+        hero.addView(cText(enforcing ? "חוסם לפי ההגדרות בממשק." : "החסימה תתחיל רק כשכל ההרשאות למטה דלוקות.", 0xFF5D6876));
+        root.addView(hero);
+
+        // Permission checklist — guard will not block until both are on.
+        LinearLayout perm = cardBox();
+        perm.addView(text("הרשאות נדרשות", 15, true));
+        perm.addView(permRow("שירות נגישות", acc, () -> {
+            try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+            catch (Exception e) { Toast.makeText(this, "פתח ידנית: הגדרות ← נגישות", Toast.LENGTH_LONG).show(); }
+        }));
+        perm.addView(permRow("הרשאת ניהול (Device Admin)", admin, () -> {
+            try {
+                Intent i = new Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                        .putExtra(android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN, AdminReceiver.component(this))
+                        .putExtra(android.app.admin.DevicePolicyManager.EXTRA_ADD_EXPLANATION, "נדרש כדי לנעול את המכשיר ולמנוע הסרה של החסימה.");
+                startActivity(i);
+            } catch (Exception e) { Toast.makeText(this, "פתח ידנית: הגדרות ← אבטחה ← מנהלי התקן", Toast.LENGTH_LONG).show(); }
+        }));
+        root.addView(perm);
+
+        Button sync = button("סנכרן עכשיו", false);
+        sync.setOnClickListener(v -> { AgentService.syncSoon(this); Toast.makeText(this, "מסנכרן…", Toast.LENGTH_SHORT).show(); });
+        root.addView(sync);
+
+        Button contact = button("יצירת קשר עם המנהל", false);
+        contact.setOnClickListener(v -> startActivity(new Intent(this, ContactActivity.class)));
+        root.addView(contact);
+
+        // Always removable/manageable with the release code (works offline).
+        TextView more = text("הסרה/שחרור עם קוד ›", 14, false);
+        more.setTextColor(0xFF5D6876);
+        more.setPadding(0, px(18), 0, px(6));
+        root.addView(more);
+        LinearLayout c = cardBox();
+        c.setVisibility(View.GONE);
+        more.setOnClickListener(v -> c.setVisibility(c.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
+        c.addView(text("הקלד את קוד השחרור מממשק הניהול כדי לכבות את השמירה ולאפשר הסרה.", 13, false));
+        EditText code = new EditText(this);
+        code.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        code.setHint("קוד שחרור");
+        c.addView(code);
+        Button rel = button("כבה שמירה ואפשר הסרה", false);
+        rel.setOnClickListener(v -> {
+            JSONObject p = Prefs.policy(this);
+            String want = p == null ? null : p.optString("releaseHash", null);
+            String got = Net.sha256(Prefs.deviceId(this) + ":" + code.getText().toString().trim());
+            if (want != null && want.equals(got)) {
+                releaseGuard();
+                Toast.makeText(this, "השמירה כבתה. אפשר להסיר את האפליקציה.", Toast.LENGTH_LONG).show();
+                render();
+            } else {
+                Toast.makeText(this, "קוד שגוי", Toast.LENGTH_SHORT).show();
+            }
+        });
+        c.addView(rel);
+        root.addView(c);
+
+        String err = Prefs.get(this, "last_error");
+        if (err != null) {
+            TextView e = text("שגיאה: " + err, 13, false);
+            e.setTextColor(0xFFB3261E);
+            root.addView(e);
+        }
+    }
+
+    /** Turns guard off and removes device admin so the app can be uninstalled (offline, with the code). */
+    private void releaseGuard() {
+        Prefs.put(this, "guard", null);
+        Prefs.put(this, "policy", null);
+        Prefs.put(this, "token", null);
+        try {
+            android.app.admin.DevicePolicyManager dpm = getSystemService(android.app.admin.DevicePolicyManager.class);
+            if (AdminReceiver.isAdminActive(this)) dpm.removeActiveAdmin(AdminReceiver.component(this));
+        } catch (Exception ignored) {
+        }
+        AgentService.stop(this);
+    }
+
+    private TextView cText(String s, int color) {
+        TextView t = text(s, 14, false);
+        t.setTextColor(color);
+        t.setGravity(Gravity.CENTER);
+        return t;
+    }
+
+    private View permRow(String label, boolean on, Runnable enable) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, px(8), 0, px(8));
+        TextView dot = text(on ? "✓" : "✗", 18, true);
+        dot.setTextColor(on ? 0xFF1E7B34 : 0xFFB3261E);
+        dot.setPadding(0, 0, px(10), 0);
+        row.addView(dot);
+        TextView t = text(label, 15, false);
+        row.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        if (!on) {
+            Button b = new Button(this);
+            b.setText("הפעל");
+            b.setAllCaps(false);
+            b.setOnClickListener(v -> enable.run());
+            row.addView(b);
+        }
+        return row;
     }
 
     // ---------------- managed ----------------
