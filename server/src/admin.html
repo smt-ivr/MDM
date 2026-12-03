@@ -342,6 +342,7 @@ async function renderDevices() {
       if (x.loc) chips.push('<span class="chip">מיקום ' + ago(x.loc.at) + "</span>");
       if (x.local_admin) chips.push('<span class="chip">ניהול במכשיר</span>');
       if (S.me && S.me.is_super) chips.push('<span class="chip">' + (x.account_name ? "סוכן: " + h(x.account_name) : "ללא שיוך") + "</span>");
+      if (!x.is_owner && x.guard) chips.push('<span class="chip">מצב שומר</span>');
       chips.push('<span class="chip">גרסה ' + h(x.version_name || "?") + "</span>");
       if (x.last_error) chips.push('<span class="chip bad">שגיאה</span>');
       return '<div class="dev" data-id="' + h(x.id) + '"><span class="dot ' + (x.online ? "on" : "") + '"></span><div class="grow"><div><b>' + h(x.name) + '</b> <span class="tag ' + h(x.status) + '">' + h(STATUS[x.status] || x.status) + "</span> " + extra.join(" ") + '</div><div class="chips">' +
@@ -432,7 +433,7 @@ async function renderDevice() {
   if (d.policy.remote_camera) caps.push(i.cam ? '<span class="cap on">מצלמה</span>' : '<span class="cap wait">מצלמה — ממתין</span>');
   var head = '<div class="card dev-head"><div class="row"><span class="dot ' + (d.online ? "on" : "") + '"></span><div class="grow"><div class="row" style="gap:8px"><h2 style="margin:0">' + h(d.name) +
     '</h2><span class="tag ' + h(d.status) + '">' + h(STATUS[d.status] || d.status) + "</span>" + (d.live ? '<span class="live">● חי</span>' : '<span class="muted" style="font-size:13px">נראה ' + ago(d.last_seen) + "</span>") + "</div>" +
-    '<div class="muted" style="font-size:13px;margin-top:2px">' + h([d.manufacturer, d.model].filter(Boolean).join(" ")) + " · אנדרואיד " + h(d.android) + " · אפליקציה " + h(d.version_name || "?") + (d.is_owner ? "" : ' · <span class="bad">לא מנהל מכשיר</span>') + "</div></div>" +
+    '<div class="muted" style="font-size:13px;margin-top:2px">' + h([d.manufacturer, d.model].filter(Boolean).join(" ")) + " · אנדרואיד " + h(d.android) + " · אפליקציה " + h(d.version_name || "?") + (d.is_owner ? ' · <span class="ok">ניהול מלא</span>' : d.guard ? ' · <span class="tag">מצב שומר</span>' : ' · <span class="bad">אין הרשאת ניהול</span>') + "</div></div>" +
     '<button class="b" id="rename">שינוי שם</button>' + (S.me && S.me.is_super ? '<button class="b" id="assign">שיוך לסוכן</button>' : "") + "</div>" +
     '<div class="pills">' + pills.map(pill).join("") + caps.join("") + "</div>" +
     (d.last_error ? '<div class="bad" style="margin-top:8px;font-size:13px">שגיאה מהמכשיר: ' + h(d.last_error) + "</div>" : "") +
@@ -571,7 +572,9 @@ function tabPolicy() {
   SET.forEach(function (x) {
     html += '<div class="switch"><div>' + h(x[1]) + '</div><label class="tg"><input type="checkbox" data-set="' + x[0] + '"' + (bset.indexOf(x[0]) >= 0 ? " checked" : "") + "><span></span></label></div>";
   });
-  html = '<div class="row" style="margin-bottom:6px"><span class="muted grow">כל שינוי נשלח למכשיר מיד.</span><button class="b" id="copyset">העתקת ההגדרות למכשירים אחרים</button></div>' + html;
+  var guardNote = (!S.data.device.is_owner && S.data.device.guard) ?
+    '<div class="banner" style="color:var(--text);margin-bottom:8px">מכשיר במצב שומר (בלי הרשאת ניהול מלאה). פועלות: חסימת אפליקציות, חסימת מסכי הגדרות, וקיוסק. הגבלות מערכת שדורשות הרשאת ניהול מלאה לא ייאכפו כאן.</div>' : "";
+  html = '<div class="row" style="margin-bottom:6px"><span class="muted grow">כל שינוי נשלח למכשיר מיד.</span><button class="b" id="copyset">העתקת ההגדרות למכשירים אחרים</button></div>' + guardNote + html;
   $("tabbody").innerHTML = html;
   $("copyset").onclick = copyDialog;
   document.querySelectorAll("[data-set]").forEach(function (c) {

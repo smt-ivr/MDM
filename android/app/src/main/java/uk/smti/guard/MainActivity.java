@@ -242,6 +242,13 @@ public class MainActivity extends Activity {
         }));
         root.addView(perm);
 
+        // Full on-device management (works offline), behind the PIN set in the panel.
+        if (Local.allowed(this)) {
+            Button manage = button("ניהול המכשיר", true);
+            manage.setOnClickListener(v -> askPin());
+            root.addView(manage);
+        }
+
         Button sync = button("סנכרן עכשיו", false);
         sync.setOnClickListener(v -> { AgentService.syncSoon(this); Toast.makeText(this, "מסנכרן…", Toast.LENGTH_SHORT).show(); });
         root.addView(sync);
