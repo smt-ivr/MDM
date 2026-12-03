@@ -17,6 +17,7 @@ export const DEFAULT_POLICY = {
   block_date_time: false,
   block_locale: false,
   block_status_bar: false,
+  block_shade: false, // guard mode: pull the notification shade shut (accessibility, no owner)
   no_lock_screen: true, // no keyguard: the screen comes back straight to the app
   // network
   wifi_off: false, // keep Wi-Fi turned off

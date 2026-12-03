@@ -34,6 +34,7 @@ public final class Guard {
             {"unknown", "מקורות לא ידועים", "התקנת אפליקציות לא מוכרות", "unknown sources", "install unknown"},
             {"reset", "איפוס", "גיבוי ואיפוס", "reset", "factory"},
             {"accounts", "חשבונות", "accounts", "סנכרון"},
+            {"google", "google", "גוגל", "google account", "חשבון google", "google services", "שירותי google"},
             {"network", "רשת ואינטרנט", "wifi", "wi-fi", "רשתות", "network"},
             {"vpn", "vpn"},
             {"date", "תאריך ושעה", "date & time", "date and time"},
@@ -54,14 +55,25 @@ public final class Guard {
         JSONObject p = Prefs.policy(svc);
         if (p == null) return;
 
-        // 1) self-protection: block our own uninstall / force-stop / accessibility-off pages
-        if (isSettings(pkg)) {
+        // A) Notification shade / quick settings: pull it shut (API 31+), when blocking the shade or in kiosk.
+        if (pkg.contains("systemui")) {
+            if (shadeBlocked(p)) dismissShade(svc);
+            return;
+        }
+
+        // B) Settings & Google-settings screens: self-protect, always block factory reset, block the chosen screens.
+        if (isConfigPkg(pkg)) {
             String screen = screenText(svc);
             if (screen != null) {
                 String low = screen.toLowerCase();
                 // Our app's details / uninstall / disable page
                 if ((low.contains("smt") || screen.contains("ניהול המכשיר") || low.contains("uk.smti"))
                         && (low.contains("הסר") || low.contains("uninstall") || low.contains("כפה") || low.contains("force stop") || low.contains("השבת") || low.contains("disable"))) {
+                    back(svc);
+                    return;
+                }
+                // Factory reset is ALWAYS blocked in guard mode, whether or not it was chosen.
+                if (matchesReset(low)) {
                     back(svc);
                     return;
                 }
@@ -73,14 +85,9 @@ public final class Guard {
             }
         }
 
-        // 2) kiosk: only the chosen apps (+ system) are allowed
+        // C) kiosk: only the chosen apps (+ system) are allowed
         JSONArray kiosk = p.optJSONArray("kiosk_apps");
         if (kiosk != null && kiosk.length() > 0) {
-            // Keep the notification shade / quick settings shut during kiosk (no Device Owner needed).
-            if (pkg.contains("systemui")) {
-                dismissShade(svc);
-                return;
-            }
             Set<String> ok = toSet(kiosk);
             ok.add(svc.getPackageName());
             ok.addAll(Apps.essential(svc));
@@ -91,10 +98,30 @@ public final class Guard {
             return;
         }
 
-        // 3) blocked apps: close them
+        // D) blocked apps: close them
         if (blockedSet(svc, p).contains(pkg) && !allowedSet(p).contains(pkg)) {
             home(svc);
         }
+    }
+
+    /** The notification shade is pulled shut when the admin blocks it, or during kiosk. */
+    static boolean shadeBlocked(JSONObject p) {
+        if (p.optBoolean("block_shade", false)) return true;
+        JSONArray k = p.optJSONArray("kiosk_apps");
+        return k != null && k.length() > 0;
+    }
+
+    /** Packages whose screens we inspect for blocked settings (system settings + Google services). */
+    static boolean isConfigPkg(String pkg) {
+        return pkg.contains("settings") || pkg.contains("com.google.android.gms") || pkg.contains("com.google.android.gsf");
+    }
+
+    /** Factory-reset screens, matched across languages. */
+    static boolean matchesReset(String low) {
+        if (low.contains("factory") || low.contains("erase all data") || low.contains("erase all content")
+                || low.contains("נתוני יצרן") || low.contains("מחיקת כל הנתונים") || low.contains("איפוס לנתוני")
+                || low.contains("恢复出厂") || low.contains("还原")) return true;
+        return low.contains("איפוס") && (low.contains("יצרן") || low.contains("מחיקת") || low.contains("כל הנתונים"));
     }
 
     /**

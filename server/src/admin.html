@@ -586,14 +586,19 @@ function tabPolicy() {
     }
   });
   // Block Settings screens (works in guard mode on devices without full admin, e.g. Qin J36).
-  var SET = [["developer", "אפשרויות למפתחים"], ["accessibility", "נגישות"], ["device_admin", "מנהלי התקן"], ["apps", "ניהול אפליקציות"], ["security", "אבטחה / נעילת מסך"], ["unknown", "התקנת אפליקציות לא מוכרות"], ["reset", "איפוס יצרן"], ["accounts", "חשבונות"], ["network", "רשת ו‑Wi‑Fi"], ["vpn", "VPN"], ["date", "תאריך ושעה"], ["all_settings", "חסום את כל ההגדרות"]];
+  var SET = [["developer", "אפשרויות למפתחים"], ["accessibility", "נגישות"], ["device_admin", "מנהלי התקן"], ["apps", "ניהול אפליקציות"], ["security", "אבטחה / נעילת מסך"], ["unknown", "התקנת אפליקציות לא מוכרות"], ["reset", "איפוס יצרן"], ["accounts", "חשבונות"], ["google", "חשבון Google ושירותי Google"], ["network", "רשת ו‑Wi‑Fi"], ["vpn", "VPN"], ["date", "תאריך ושעה"], ["all_settings", "חסום את כל ההגדרות"]];
   var bset = p.blocked_settings || [];
   html += '<div class="sec">חסימת מסכי הגדרות</div><div class="muted">כשהמשתמש נכנס למסך מסומן — הוא נסגר מיד. חוסם כניסה למקומות רגישים בהגדרות (עובד גם במכשירים בלי הרשאת ניהול מלאה).</div>';
+  if (S.guard) html += '<div class="switch"><div>חסימת וילון ההתראות<div class="muted">משיכת שורת ההתראות מלמעלה נסגרת מיד (אנדרואיד 12+)</div></div><label class="tg"><input type="checkbox" data-k="block_shade"' + (p.block_shade ? " checked" : "") + '><span></span></label></div>';
   SET.forEach(function (x) {
+    if (S.guard && x[0] === "reset") {
+      html += '<div class="switch"><div>' + h(x[1]) + ' <span class="muted">(תמיד חסום)</span></div><label class="tg"><input type="checkbox" checked disabled><span></span></label></div>';
+      return;
+    }
     html += '<div class="switch"><div>' + h(x[1]) + '</div><label class="tg"><input type="checkbox" data-set="' + x[0] + '"' + (bset.indexOf(x[0]) >= 0 ? " checked" : "") + "><span></span></label></div>";
   });
   var guardNote = S.guard ?
-    '<div class="banner" style="color:var(--text);margin-bottom:8px">מכשיר במצב שומר (בלי הרשאת ניהול מלאה). מוצגות כאן רק ההגבלות שבאמת נאכפות במכשיר כזה: חסימת אפליקציות, חסימת מסכי הגדרות, חסימת מצלמה, קיוסק, מעקב מיקום וצפייה במסך. הגבלות שדורשות הרשאת ניהול מלאה הוסתרו.</div>' : "";
+    '<div class="banner" style="color:var(--text);margin-bottom:8px">מכשיר במצב שומר (בלי הרשאת ניהול מלאה). מוצגות כאן רק ההגבלות שבאמת נאכפות במכשיר כזה: חסימת אפליקציות, חסימת מסכי הגדרות (לבחירתך — כולל Google וניהול אפליקציות), חסימת וילון ההתראות, חסימת מצלמה, קיוסק, מעקב מיקום וצפייה במסך. איפוס יצרן חסום תמיד. הגבלות שדורשות הרשאת ניהול מלאה הוסתרו.</div>' : "";
   html = '<div class="row" style="margin-bottom:6px"><span class="muted grow">כל שינוי נשלח למכשיר מיד.</span><button class="b" id="copyset">העתקת ההגדרות למכשירים אחרים</button></div>' + guardNote + html;
   $("tabbody").innerHTML = html;
   $("copyset").onclick = copyDialog;
