@@ -76,6 +76,11 @@ public final class Guard {
         // 2) kiosk: only the chosen apps (+ system) are allowed
         JSONArray kiosk = p.optJSONArray("kiosk_apps");
         if (kiosk != null && kiosk.length() > 0) {
+            // Keep the notification shade / quick settings shut during kiosk (no Device Owner needed).
+            if (pkg.contains("systemui")) {
+                dismissShade(svc);
+                return;
+            }
             Set<String> ok = toSet(kiosk);
             ok.add(svc.getPackageName());
             ok.addAll(Apps.essential(svc));
@@ -108,6 +113,27 @@ public final class Guard {
     /** All permissions guard needs are granted. */
     public static boolean ready(Context c) {
         return RemoteAccess.enabled(c) && AdminReceiver.isAdminActive(c);
+    }
+
+    /** The few policies a plain Device Admin can enforce in guard mode (no Device Owner). */
+    public static void applyAdmin(Context c, JSONObject p) {
+        if (!AdminReceiver.isAdminActive(c)) return;
+        try {
+            android.app.admin.DevicePolicyManager dpm = c.getSystemService(android.app.admin.DevicePolicyManager.class);
+            // setCameraDisabled is allowed for any active admin, not only the owner.
+            dpm.setCameraDisabled(AdminReceiver.component(c), p.optBoolean("block_camera", false));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void dismissShade(AccessibilityService svc) {
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            act();
+            try {
+                svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     static Set<String> blockedSet(Context c, JSONObject p) {

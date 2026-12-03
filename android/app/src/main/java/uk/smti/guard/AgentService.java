@@ -392,6 +392,7 @@ public class AgentService extends Service {
             Prefs.clearTemp(this);
             try {
                 if (Owner.isOwner(this)) Prefs.put(this, "apply_error", Owner.apply(this, policy));
+                else if ("1".equals(Prefs.get(this, "guard"))) Guard.applyAdmin(this, policy);
             } catch (Throwable t) {
                 Prefs.put(this, "apply_error", "apply: " + t);
             }

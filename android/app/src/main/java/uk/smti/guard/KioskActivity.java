@@ -97,26 +97,20 @@ public class KioskActivity extends Activity {
         int cols = Math.max(3, (int) (getResources().getDisplayMetrics().widthPixels / (130 * dp)));
         g.setColumnCount(cols);
         g.setPadding((int) (16 * dp), (int) (24 * dp), (int) (16 * dp), (int) (24 * dp));
+        // Always a tile to open the management app, so the user is never locked out of the kiosk.
+        g.addView(tile(dp, pm.getApplicationIcon(getApplicationInfo()), "SMT MDM",
+                () -> {
+                    try {
+                        startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Exception ignored) {
+                    }
+                }));
         for (int i = 0; i < apps.length(); i++) {
             String pkg = apps.optString(i);
             try {
-                LinearLayout cell = new LinearLayout(this);
-                cell.setOrientation(LinearLayout.VERTICAL);
-                cell.setGravity(Gravity.CENTER_HORIZONTAL);
-                cell.setPadding((int) (8 * dp), (int) (12 * dp), (int) (8 * dp), (int) (12 * dp));
-                ImageView ic = new ImageView(this);
-                ic.setImageDrawable(pm.getApplicationIcon(pkg));
-                cell.addView(ic, new LinearLayout.LayoutParams((int) (64 * dp), (int) (64 * dp)));
-                TextView t = new TextView(this);
-                t.setText(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
-                t.setTextColor(Color.WHITE);
-                t.setGravity(Gravity.CENTER);
-                t.setMaxLines(2);
-                cell.addView(t);
-                cell.setOnClickListener(v -> open(pkg));
-                GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
-                lp.width = (int) (120 * dp);
-                g.addView(cell, lp);
+                g.addView(tile(dp, pm.getApplicationIcon(pkg),
+                        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString(),
+                        () -> open(pkg)));
             } catch (Exception ignored) {
                 // app not installed
             }
@@ -124,6 +118,28 @@ public class KioskActivity extends Activity {
         sv.addView(g);
         setContentView(sv);
         sv.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
+
+    /** One app tile in the kiosk grid. */
+    private View tile(float dp, android.graphics.drawable.Drawable icon, String label, Runnable onClick) {
+        LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setGravity(Gravity.CENTER_HORIZONTAL);
+        cell.setPadding((int) (8 * dp), (int) (12 * dp), (int) (8 * dp), (int) (12 * dp));
+        ImageView ic = new ImageView(this);
+        ic.setImageDrawable(icon);
+        cell.addView(ic, new LinearLayout.LayoutParams((int) (64 * dp), (int) (64 * dp)));
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextColor(Color.WHITE);
+        t.setGravity(Gravity.CENTER);
+        t.setMaxLines(2);
+        cell.addView(t);
+        cell.setOnClickListener(v -> onClick.run());
+        GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+        lp.width = (int) (120 * dp);
+        cell.setLayoutParams(lp);
+        return cell;
     }
 
     @Override
