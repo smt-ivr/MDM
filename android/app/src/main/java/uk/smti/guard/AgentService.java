@@ -592,6 +592,9 @@ public class AgentService extends Service {
     private void selfUpdate(JSONObject upd) {
         int vc = upd.optInt("versionCode");
         if (vc <= BuildConfigCompat.versionCode(this)) return;
+        // Guard mode can't install silently, so never auto-install (it would pop an "install blocked"
+        // dialog). The new version is only downloaded on the device via the "update available" button.
+        if (!Owner.isOwner(this)) return;
         // Retry the same version at most every 10 minutes.
         if (vc == (int) Prefs.getLong(this, "upd_vc") && System.currentTimeMillis() - Prefs.getLong(this, "upd_at") < 600_000) return;
         Prefs.putLong(this, "upd_vc", vc);

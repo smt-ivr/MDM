@@ -295,6 +295,17 @@ public class MainActivity extends Activity {
                 if (upd.optInt("versionCode") > BuildConfigCompat.versionCode(this)) {
                     Button up = button("עדכון זמין — הורד והתקן", true);
                     up.setOnClickListener(v -> {
+                        // Installing an APK needs the one-time "install unknown apps" permission for us.
+                        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                            Toast.makeText(this, "כדי לעדכן, אשר ל-SMT MDM להתקין אפליקציות, ואז לחץ שוב", Toast.LENGTH_LONG).show();
+                            try {
+                                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                        android.net.Uri.parse("package:" + getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                            } catch (Exception e) {
+                                Toast.makeText(this, "הגדרות ← אפליקציות ← גישה מיוחדת ← התקנת אפליקציות לא מוכרות ← SMT MDM", Toast.LENGTH_LONG).show();
+                            }
+                            return;
+                        }
                         Toast.makeText(this, "מוריד עדכון…", Toast.LENGTH_SHORT).show();
                         new Thread(() -> {
                             try {

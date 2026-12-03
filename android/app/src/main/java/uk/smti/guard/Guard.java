@@ -72,6 +72,11 @@ public final class Guard {
                     back(svc);
                     return;
                 }
+                // Never block OUR OWN "install from this source" screen, so updates can be approved.
+                if ((low.contains("smt") || low.contains("uk.smti"))
+                        && (low.contains("מקור") || low.contains("source") || low.contains("לא מוכר") || low.contains("unknown"))) {
+                    return;
+                }
                 // Factory reset is ALWAYS blocked in guard mode, whether or not it was chosen.
                 if (matchesReset(low)) {
                     back(svc);
