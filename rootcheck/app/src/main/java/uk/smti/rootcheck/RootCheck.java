@@ -108,9 +108,9 @@ public final class RootCheck {
             String low = (pkg + " " + label).toLowerCase();
             if (known.containsKey(pkg)) {
                 r.rootApps.add(known.get(pkg) + " (" + pkg + ")");
-            } else if (low.contains("magisk") || low.contains("supersu") || low.contains("superuser")
-                    || low.contains("kernelsu") || low.contains("kingroot") || low.contains("kingouser")
-                    || low.contains(".su") || low.contains("root master") || low.contains("apatch")) {
+            } else if (low.contains("magisk") || low.contains("supersu") || low.contains("kernelsu")
+                    || low.contains("kingroot") || low.contains("kingouser") || low.contains("apatch")
+                    || pkg.endsWith(".su") || label.equalsIgnoreCase("superuser") || label.equalsIgnoreCase("super user")) {
                 r.rootApps.add((label.isEmpty() ? pkg : label) + " (" + pkg + ")");
             }
         }
