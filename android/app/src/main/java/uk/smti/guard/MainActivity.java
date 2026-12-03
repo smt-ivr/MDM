@@ -164,6 +164,25 @@ public class MainActivity extends Activity {
         c2.addView(send);
         root.addView(c2);
 
+        // Root path: for devices where developer options won't enable (e.g. some Xiaomi). One tap, no ADB.
+        LinearLayout c3 = cardBox();
+        c3.addView(text("יש רוט? הפעלה בלחיצה אחת", 15, true));
+        c3.addView(text("אם המכשיר עם root (Magisk), אין צורך במצב מפתחים או ניפוי באגים.", 13, false));
+        Button rootBtn = button("הפעלה עם root", false);
+        rootBtn.setOnClickListener(v -> {
+            Prefs.put(this, "name", name.getText().toString().trim());
+            saveEnroll(enroll);
+            Prefs.put(this, "act_status", "מפעיל עם root…");
+            render();
+            new Thread(() -> {
+                String err = RootActivation.activate(this, s -> Prefs.put(this, "act_status", s));
+                Prefs.put(this, "act_status", err == null ? "ההפעלה הצליחה! המכשיר ממתין לאישור בממשק הניהול." : "שגיאה: " + err);
+                runOnUiThread(this::render);
+            }, "root-activate").start();
+        });
+        c3.addView(rootBtn);
+        root.addView(c3);
+
         String st = Prefs.get(this, "act_status");
         if (st != null) {
             TextView s = text(st, 16, true);

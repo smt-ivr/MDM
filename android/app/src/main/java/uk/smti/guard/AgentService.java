@@ -546,8 +546,15 @@ public class AgentService extends Service {
                 case "clear_data": {
                     String pkg = args.getString("pkg");
                     if (Build.VERSION.SDK_INT < 28) throw new Exception("נדרש אנדרואיד 9 ומעלה");
+                    if (!Installer.installed(this, pkg)) throw new Exception("האפליקציה לא מותקנת: " + pkg);
+                    final long cid = id;
+                    // Report the real result from the callback (not just that the request was sent).
                     dpm.clearApplicationUserData(AdminReceiver.component(this), pkg, getMainExecutor(), (p, success) -> {
+                        report(cid, success, success ? "הנתונים נוקו" : "הניקוי נכשל (ייתכן שהאפליקציה מוגנת)");
+                        quickNext = true;
+                        AgentService.syncSoon(this);
                     });
+                    async = true;
                     break;
                 }
                 default:

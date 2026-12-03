@@ -1368,21 +1368,24 @@ function accountDialog(a) {
     '<label class="muted" style="margin-top:8px;display:block">מייל (לכניסה עם גוגל/קוד/סיסמה)</label><input type="email" id="ae" dir="ltr" value="' + h(a ? a.email : "") + '"' + (a ? " disabled" : "") + ">" +
     '<label class="muted" style="margin-top:8px;display:block">מגבלת מכשירים (0 = ללא הגבלה)</label><input type="number" id="al" value="' + (a ? a.device_limit : 5) + '">' +
     '<label class="muted" style="margin-top:8px;display:block">סיסמה ' + (a ? "(ריק = לא לשנות)" : "(לא חובה)") + '</label><input type="text" id="ap" dir="ltr" autocomplete="new-password">' +
-    (a ? '<div class="row" style="margin-top:10px"><span class="muted grow">קוד שיוך: <span class="enroll">' + h(a.enroll_code) + '</span></span><button class="b" id="aregen">קוד חדש</button></div>' +
-      '<div class="muted" style="font-size:12px;margin-top:6px">קישור התקנה: <span dir="ltr" class="code">' + h(site) + "?a=" + h(a.enroll_code) + '</span></div>' +
-      '<label class="row" style="margin-top:10px;cursor:pointer"><input type="checkbox" id="adis"' + (a.disabled ? " checked" : "") + "> חשבון מושבת</label>" : "") +
+    '<label class="muted" style="margin-top:8px;display:block">קוד שיוך (הקוד שמקלידים בהתקנה כדי לשייך מכשיר לסוכן)</label>' +
+    '<div class="row"><input type="text" id="aen" dir="ltr" class="grow" placeholder="' + (a ? "" : "ריק = ייווצר קוד אוטומטית") + '" value="' + h(a ? a.enroll_code : "") + '"><button class="b" id="aregen" type="button">אקראי</button></div>' +
+    '<div class="muted" style="font-size:12px;margin-top:4px">אפשר לבחור קוד משלך: ספרות או אותיות אנגליות, לפחות 4.' + (a ? ' קישור התקנה: <span dir="ltr" class="code" id="aenlink">' + h(site) + "?a=" + h(a.enroll_code) + "</span>" : "") + "</div>" +
+    (a ? '<label class="row" style="margin-top:10px;cursor:pointer"><input type="checkbox" id="adis"' + (a.disabled ? " checked" : "") + "> חשבון מושבת</label>" : "") +
     '<div class="row" style="margin-top:14px"><button class="b p" id="asave">שמירה</button>' + (a ? '<button class="b r" id="adel">מחיקה</button>' : "") + '<button class="b" id="ax">ביטול</button></div></div>';
   box.querySelector("#ax").onclick = function () { box.remove(); };
-  if (a && box.querySelector("#aregen")) box.querySelector("#aregen").onclick = async function () {
-    if (!confirm("ליצור קוד שיוך חדש? מכשירים חדשים יצטרכו את הקוד החדש.")) return;
-    await api("/accounts/" + a.id, { body: { new_enroll: true } }); box.remove(); renderAgents();
+  box.querySelector("#aregen").onclick = function () {
+    $("aen").value = String(Math.floor(100000 + Math.random() * 900000));
   };
   box.querySelector("#asave").onclick = async function () {
+    var enroll = $("aen").value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (enroll && enroll.length < 4) return toast("קוד שיוך קצר מדי (לפחות 4)");
     var payload = { name: $("an").value.trim(), device_limit: +$("al").value };
     if ($("ap").value) payload.password = $("ap").value;
+    if (enroll) payload.enroll_code = enroll;
     try {
       if (a) { if (box.querySelector("#adis")) payload.disabled = box.querySelector("#adis").checked; await api("/accounts/" + a.id, { body: payload }); }
-      else { payload.email = $("ae").value.trim(); var r = await api("/accounts", { body: payload }); }
+      else { payload.email = $("ae").value.trim(); await api("/accounts", { body: payload }); }
       box.remove(); renderAgents();
     } catch (e) {}
   };
