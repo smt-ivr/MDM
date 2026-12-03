@@ -31,16 +31,19 @@ public class KioskActivity extends Activity {
     protected void onResume() {
         super.onResume();
         JSONArray apps = apps();
-        if (apps.length() == 0) {
-            finish();
-            return;
+        // Lock-task pinning only works as Device Owner. In guard mode we are just the home launcher.
+        if (Owner.isOwner(this)) {
+            try {
+                ActivityManager am = getSystemService(ActivityManager.class);
+                if (am.getLockTaskModeState() == ActivityManager.LOCK_TASK_MODE_NONE) startLockTask();
+            } catch (Exception ignored) {
+            }
+            if (apps.length() == 0) {
+                finish();
+                return;
+            }
         }
-        try {
-            ActivityManager am = getSystemService(ActivityManager.class);
-            if (am.getLockTaskModeState() == ActivityManager.LOCK_TASK_MODE_NONE) startLockTask();
-        } catch (Exception ignored) {
-        }
-        if (apps.length() == 1) {
+        if (apps.length() == 1 && Owner.isOwner(this)) {
             main.postDelayed(() -> open(apps.optString(0)), 600);
             showMessage("פותח…");
         } else {
@@ -51,7 +54,18 @@ public class KioskActivity extends Activity {
     private JSONArray apps() {
         JSONObject p = Prefs.policy(this);
         JSONArray a = p == null ? null : p.optJSONArray("kiosk_apps");
-        return a == null ? new JSONArray() : a;
+        if (a != null && a.length() > 0) return a;
+        // Guard home mode with no explicit kiosk list: show the allowed apps (everything not blocked).
+        JSONArray out = new JSONArray();
+        try {
+            java.util.Set<String> blocked = Guard.blockedSet(this, p == null ? new JSONObject() : p);
+            for (String pkg : Apps.launcherPackages(this)) {
+                if (pkg.equals(getPackageName())) continue;
+                if (!blocked.contains(pkg)) out.put(pkg);
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
     }
 
     private void open(String pkg) {

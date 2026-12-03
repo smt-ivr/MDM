@@ -257,6 +257,48 @@ public class MainActivity extends Activity {
         contact.setOnClickListener(v -> startActivity(new Intent(this, ContactActivity.class)));
         root.addView(contact);
 
+        // Kiosk without device owner: make this app the home screen (shows only allowed apps).
+        Button kiosk = button("הפוך למסך הבית (קיוסק)", false);
+        kiosk.setOnClickListener(v -> {
+            try {
+                getPackageManager().setComponentEnabledSetting(new android.content.ComponentName(this, KioskActivity.class),
+                        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, android.content.pm.PackageManager.DONT_KILL_APP);
+            } catch (Exception ignored) {
+            }
+            try {
+                startActivity(new Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                Toast.makeText(this, "בחר את SMT MDM כמסך הבית", Toast.LENGTH_LONG).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "הגדר ידנית: הגדרות ← אפליקציות ← מסך בית", Toast.LENGTH_LONG).show();
+            }
+        });
+        root.addView(kiosk);
+
+        // Guard mode cannot update silently — offer to download+install the newest version (user confirms).
+        String lu = Prefs.get(this, "last_update");
+        if (lu != null) {
+            try {
+                JSONObject upd = new JSONObject(lu);
+                if (upd.optInt("versionCode") > BuildConfigCompat.versionCode(this)) {
+                    Button up = button("עדכון זמין — הורד והתקן", true);
+                    up.setOnClickListener(v -> {
+                        Toast.makeText(this, "מוריד עדכון…", Toast.LENGTH_SHORT).show();
+                        new Thread(() -> {
+                            try {
+                                java.io.File f = new java.io.File(getCacheDir(), "update.apk");
+                                Net.download(this, upd.getString("path"), upd.optString("sha256", null), f);
+                                Installer.install(this, f, 0, true);
+                            } catch (Exception e) {
+                                runOnUiThread(() -> Toast.makeText(this, "ההורדה נכשלה: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                            }
+                        }, "guard-update").start();
+                    });
+                    root.addView(up);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
         // Always removable/manageable with the release code (works offline).
         TextView more = text("הסרה/שחרור עם קוד ›", 14, false);
         more.setTextColor(0xFF5D6876);
