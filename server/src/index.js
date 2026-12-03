@@ -215,6 +215,14 @@ export default {
     }
 
     // ----- device API -----
+    m = path.match(/^\/(rootcheck)\.apk$/);
+    if (m && method === "GET") {
+      const obj = await env.FILES.get("assets/" + m[1] + ".apk");
+      if (!obj) return new Response("עדיין לא זמין", { status: 404 });
+      return new Response(obj.body, { headers: {
+        "content-type": "application/vnd.android.package-archive",
+        "content-disposition": `attachment; filename="smt-${m[1]}.apk"`, "cache-control": "no-store" } });
+    }
     if (path === "/logo.png" && method === "GET") {
       const obj = await env.FILES.get("branding/logo.png");
       if (!obj) return new Response("", { status: 404 });
@@ -321,6 +329,15 @@ export default {
       const text = (await req.text()).slice(-60000);
       await env.FILES.put("logs/last-build.txt", text);
       return json({ ok: true });
+    }
+    if (path === "/api/ci/asset" && method === "POST") {
+      if (!(await ciAllowed(req, env))) return json({ error: "forbidden" }, 403);
+      const name = (req.headers.get("x-asset-name") || "").replace(/[^a-z0-9_-]/gi, "");
+      if (!name) return json({ error: "x-asset-name" }, 400);
+      const buf = await req.arrayBuffer();
+      if (buf.byteLength < 1000 || buf.byteLength > MAX_APK) return json({ error: "size" }, 400);
+      await env.FILES.put("assets/" + name + ".apk", buf);
+      return json({ ok: true, name });
     }
     if (path === "/api/ci/upload" && method === "POST") {
       if (!(await ciAllowed(req, env))) return json({ error: "forbidden" }, 403);
