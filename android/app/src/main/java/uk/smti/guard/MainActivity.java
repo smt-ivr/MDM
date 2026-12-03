@@ -240,6 +240,19 @@ public class MainActivity extends Activity {
                 startActivity(i);
             } catch (Exception e) { Toast.makeText(this, "פתח ידנית: הגדרות ← אבטחה ← מנהלי התקן", Toast.LENGTH_LONG).show(); }
         }));
+        // Firewall (per-app internet) works without full admin, but needs a one-time VPN approval.
+        JSONObject gp = Prefs.policy(this);
+        if (gp != null && gp.optBoolean("firewall", false)) {
+            boolean vpnReady;
+            try { vpnReady = android.net.VpnService.prepare(this) == null; } catch (Exception e) { vpnReady = false; }
+            perm.addView(permRow("חומת אש (אישור VPN חד־פעמי)", vpnReady, () -> {
+                try {
+                    Intent vi = android.net.VpnService.prepare(this);
+                    if (vi != null) startActivityForResult(vi, 8);
+                    else { FirewallVpn.update(this, Prefs.policy(this)); render(); }
+                } catch (Exception e) { Toast.makeText(this, "המכשיר לא מאפשר להפעיל VPN", Toast.LENGTH_LONG).show(); }
+            }));
+        }
         root.addView(perm);
 
         // Full on-device management (works offline), behind the PIN set in the panel.
@@ -545,6 +558,10 @@ public class MainActivity extends Activity {
         if (req == 7) {
             Toast.makeText(this, res == RESULT_OK ? "קודים בחיוג רגיל הופעלו" : "ההרשאה לא אושרה", Toast.LENGTH_LONG).show();
             AgentService.syncSoon(this);
+            render();
+        } else if (req == 8) {
+            if (res == RESULT_OK) FirewallVpn.update(this, Prefs.policy(this));
+            Toast.makeText(this, res == RESULT_OK ? "חומת האש הופעלה" : "חומת האש לא אושרה", Toast.LENGTH_LONG).show();
             render();
         }
     }

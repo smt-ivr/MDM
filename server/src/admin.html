@@ -448,8 +448,9 @@ async function renderDevice() {
     ["חי", [["screen", "מסך"], ["camera", "מצלמה"], ["actions", "פעולות"]]],
     ["מידע", [["info", "מיקום ומידע"], ["install", "התקנה"], ["log", "היסטוריה"]]]];
   if (S.guard) {
-    // Hide what a guard device (no Device Owner) can't do: remote install/uninstall, firewall VPN, camera.
-    var hide = { net: 1, camera: 1, install: 1 };
+    // Hide what a guard device (no Device Owner) can't do: remote install/uninstall and camera.
+    // The firewall (net) works via a local VPN with one-time consent, so it stays.
+    var hide = { camera: 1, install: 1 };
     groups = groups.map(function (g) { return [g[0], g[1].filter(function (t) { return !hide[t[0]]; })]; }).filter(function (g) { return g[1].length; });
     var visible = {}; groups.forEach(function (g) { g[1].forEach(function (t) { visible[t[0]] = 1; }); });
     if (!visible[S.tab]) S.tab = "apps";
@@ -945,7 +946,7 @@ async function tabNet() {
       '<div class="sec">לאן האפליקציות פונות</div><div class="muted">הכתובות שכל אפליקציה ביקשה בשבועיים האחרונים. אפשר לחסום מכאן ישירות.</div>' +
       '<div class="switch"><div>איסוף הכתובות</div><label class="tg"><input type="checkbox" id="dnslog"' + (p.dns_log ? " checked" : "") + '><span></span></label></div><div id="dnsact" class="muted">טוען…</div>';
   }
-  html += '<div class="sec">מתקדם</div>' +
+  if (!S.guard) html += '<div class="sec">מתקדם</div>' +
     '<div class="field"><div>VPN חיצוני קבוע</div><div class="muted">אפליקציית VPN אחרת שתפעל תמיד. לא פעיל כשחומת האש דלוקה.</div><div class="row" style="margin-top:6px"><select id="vpnpkg" style="flex:1"><option value="">ללא</option>' +
     userApps().map(function (a) { return '<option value="' + h(a.pkg) + '"' + (p.vpn_pkg === a.pkg ? " selected" : "") + ">" + h(a.label || a.pkg) + "</option>"; }).join("") + "</select></div></div>" +
     '<div class="switch"><div>בלי אינטרנט בלי ה‑VPN החיצוני</div><label class="tg"><input type="checkbox" data-k2="vpn_lockdown"' + (p.vpn_lockdown ? " checked" : "") + '><span></span></label></div>' +
@@ -976,7 +977,7 @@ async function tabNet() {
     $("dnslog").onchange = function () { savePolicy({ dns_log: this.checked }); };
     loadDnsActivity();
   }
-  $("vpnpkg").onchange = function () { savePolicy({ vpn_pkg: this.value }); };
+  if ($("vpnpkg")) $("vpnpkg").onchange = function () { savePolicy({ vpn_pkg: this.value }); };
   document.querySelectorAll("[data-k2]").forEach(function (c) { c.onchange = function () { var b = {}; b[c.dataset.k2] = c.checked; savePolicy(b); }; });
   document.querySelectorAll("[data-savet]").forEach(function (b) { b.onclick = function () { var x = {}; x[b.dataset.savet] = $(b.dataset.from).value.trim(); savePolicy(x); }; });
 }

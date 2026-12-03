@@ -392,7 +392,10 @@ public class AgentService extends Service {
             Prefs.clearTemp(this);
             try {
                 if (Owner.isOwner(this)) Prefs.put(this, "apply_error", Owner.apply(this, policy));
-                else if ("1".equals(Prefs.get(this, "guard"))) Guard.applyAdmin(this, policy);
+                else if ("1".equals(Prefs.get(this, "guard"))) {
+                    Guard.applyAdmin(this, policy);
+                    FirewallVpn.update(this, policy); // local firewall works without owner (one-time VPN consent)
+                }
             } catch (Throwable t) {
                 Prefs.put(this, "apply_error", "apply: " + t);
             }
