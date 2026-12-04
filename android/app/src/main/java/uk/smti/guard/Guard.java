@@ -83,6 +83,11 @@ public final class Guard {
                 back(svc);
                 return;
             }
+            // During kiosk, block the home-launcher / default-apps chooser so no one can switch away.
+            if (kioskOn(p) && matchesHomeChooser(title, low)) {
+                back(svc);
+                return;
+            }
             // The Settings home page lists EVERY category — never match it by its list, only by title.
             boolean home = isSettingsHome(low);
             // Factory reset is ALWAYS blocked in guard mode, whether or not it was chosen.
@@ -118,9 +123,21 @@ public final class Guard {
 
     /** The notification shade is pulled shut when the admin blocks it, or during kiosk. */
     static boolean shadeBlocked(JSONObject p) {
-        if (p.optBoolean("block_shade", false)) return true;
+        return p.optBoolean("block_shade", false) || kioskOn(p);
+    }
+
+    static boolean kioskOn(JSONObject p) {
         JSONArray k = p.optJSONArray("kiosk_apps");
         return k != null && k.length() > 0;
+    }
+
+    /** The "home app" / "default apps" chooser — blocked during kiosk so the launcher can't be switched. */
+    static boolean matchesHomeChooser(String title, String low) {
+        String s = title == null || title.isEmpty() ? low : title;
+        if (s == null) return false;
+        return s.contains("home app") || s.contains("default home") || s.contains("launcher")
+                || s.contains("אפליקציית בית") || s.contains("אפליקציה למסך הבית") || s.contains("מסך הבית")
+                || s.contains("ברירת מחדל") || s.contains("default apps") || s.contains("יישומי ברירת מחדל");
     }
 
     /** The window/page title carried by the accessibility event (the current screen's heading). */
