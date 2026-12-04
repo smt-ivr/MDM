@@ -2,17 +2,13 @@ package uk.smti.guard;
 
 import android.app.Activity;
 import android.app.ActivityManager;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.InputType;
 import android.view.Gravity;
-import android.widget.EditText;
-import android.widget.Toast;
 import android.view.View;
 import android.widget.GridLayout;
 import android.widget.ImageView;
@@ -101,8 +97,15 @@ public class KioskActivity extends Activity {
         int cols = Math.max(3, (int) (getResources().getDisplayMetrics().widthPixels / (130 * dp)));
         g.setColumnCount(cols);
         g.setPadding((int) (16 * dp), (int) (24 * dp), (int) (16 * dp), (int) (24 * dp));
-        // Always a tile to open management — behind a code, so it can't be used to break out of the kiosk.
-        g.addView(tile(dp, pm.getApplicationIcon(getApplicationInfo()), "SMT MDM", this::askCode));
+        // Always a tile to open management, so the admin is never locked out. Switching the launcher
+        // is already blocked by the accessibility guard, so this needs no extra code here.
+        g.addView(tile(dp, pm.getApplicationIcon(getApplicationInfo()), "SMT MDM",
+                () -> {
+                    try {
+                        startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Exception ignored) {
+                    }
+                }));
         for (int i = 0; i < apps.length(); i++) {
             String pkg = apps.optString(i);
             try {
@@ -138,45 +141,6 @@ public class KioskActivity extends Activity {
         lp.width = (int) (120 * dp);
         cell.setLayoutParams(lp);
         return cell;
-    }
-
-    /** Opening management from the kiosk needs the management PIN, or the release code. */
-    private void askCode() {
-        float dp = getResources().getDisplayMetrics().density;
-        EditText in = new EditText(this);
-        in.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
-        in.setGravity(Gravity.CENTER);
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setPadding((int) (24 * dp), (int) (8 * dp), (int) (24 * dp), 0);
-        wrap.addView(in, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        new AlertDialog.Builder(this)
-                .setTitle("קוד ניהול")
-                .setView(wrap)
-                .setPositiveButton("כניסה", (d, w) -> {
-                    String code = in.getText().toString().trim();
-                    if (Local.checkPin(this, code)) {
-                        ManageActivity.unlockedAt = System.currentTimeMillis();
-                        try {
-                            startActivity(new Intent(this, ManageActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                        } catch (Exception ignored) {
-                        }
-                        return;
-                    }
-                    JSONObject p = Prefs.policy(this);
-                    String want = p == null ? null : p.optString("releaseHash", null);
-                    String got = Net.sha256(Prefs.deviceId(this) + ":" + code);
-                    if (want != null && want.equals(got)) {
-                        try {
-                            startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                        } catch (Exception ignored) {
-                        }
-                    } else {
-                        Toast.makeText(this, "קוד שגוי", Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton("ביטול", null)
-                .show();
-        in.requestFocus();
     }
 
     @Override
