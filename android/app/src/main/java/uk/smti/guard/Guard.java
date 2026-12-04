@@ -64,29 +64,36 @@ public final class Guard {
         // B) Settings & Google-settings screens: self-protect, always block factory reset, block the chosen screens.
         if (isConfigPkg(pkg)) {
             String screen = screenText(svc);
-            if (screen != null) {
-                String low = screen.toLowerCase();
-                // Our app's details / uninstall / disable page
-                if ((low.contains("smt") || screen.contains("ניהול המכשיר") || low.contains("uk.smti"))
-                        && (low.contains("הסר") || low.contains("uninstall") || low.contains("כפה") || low.contains("force stop") || low.contains("השבת") || low.contains("disable"))) {
-                    back(svc);
-                    return;
-                }
-                // Never block OUR OWN "install from this source" screen, so updates can be approved.
-                if ((low.contains("smt") || low.contains("uk.smti"))
-                        && (low.contains("מקור") || low.contains("source") || low.contains("לא מוכר") || low.contains("unknown"))) {
-                    return;
-                }
-                // Factory reset is ALWAYS blocked in guard mode, whether or not it was chosen.
-                if (matchesReset(low)) {
-                    back(svc);
-                    return;
-                }
-                // Blocked settings screens the admin chose
-                if (matchesBlockedSettings(p, low)) {
-                    back(svc);
-                    return;
-                }
+            String low = screen == null ? "" : screen.toLowerCase();
+            // The page title (from the event) — the reliable signal of WHICH screen we're on.
+            String title = eventText(event).toLowerCase();
+            // Our app's details / uninstall / disable page
+            if ((low.contains("smt") || (screen != null && screen.contains("ניהול המכשיר")) || low.contains("uk.smti"))
+                    && (low.contains("הסר") || low.contains("uninstall") || low.contains("כפה") || low.contains("force stop") || low.contains("השבת") || low.contains("disable"))) {
+                back(svc);
+                return;
+            }
+            // Never block OUR OWN "install from this source" screen, so updates can be approved.
+            if ((low.contains("smt") || low.contains("uk.smti"))
+                    && (low.contains("מקור") || low.contains("source") || low.contains("לא מוכר") || low.contains("unknown"))) {
+                return;
+            }
+            // "Block all settings": close the whole Settings app.
+            if (pkg.contains("settings") && toSet(p.optJSONArray("blocked_settings")).contains("all_settings")) {
+                back(svc);
+                return;
+            }
+            // The Settings home page lists EVERY category — never match it by its list, only by title.
+            boolean home = isSettingsHome(low);
+            // Factory reset is ALWAYS blocked in guard mode, whether or not it was chosen.
+            if (matchesReset(title) || (!home && matchesReset(low))) {
+                back(svc);
+                return;
+            }
+            // Blocked screens the admin chose: match the page TITLE; use full text only off the home page.
+            if (matchesBlockedSettings(p, title) || (!home && matchesBlockedSettings(p, low))) {
+                back(svc);
+                return;
             }
         }
 
@@ -114,6 +121,29 @@ public final class Guard {
         if (p.optBoolean("block_shade", false)) return true;
         JSONArray k = p.optJSONArray("kiosk_apps");
         return k != null && k.length() > 0;
+    }
+
+    /** The window/page title carried by the accessibility event (the current screen's heading). */
+    static String eventText(AccessibilityEvent e) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            for (CharSequence c : e.getText()) if (c != null) sb.append(c).append(' ');
+        } catch (Exception ignored) {
+        }
+        return sb.toString();
+    }
+
+    /** True when the text looks like the Settings home/dashboard (lists many categories at once). */
+    static boolean isSettingsHome(String low) {
+        if (low.isEmpty()) return false;
+        int n = 0;
+        for (String[] row : SETTINGS_KEYS) {
+            if (row[0].equals("all_settings")) continue;
+            for (int i = 1; i < row.length; i++) {
+                if (low.contains(row[i].toLowerCase())) { n++; break; }
+            }
+        }
+        return n >= 4;
     }
 
     /** Packages whose screens we inspect for blocked settings (system settings + Google services). */
