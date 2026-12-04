@@ -253,6 +253,17 @@ public class MainActivity extends Activity {
                 } catch (Exception e) { Toast.makeText(this, "המכשיר לא מאפשר להפעיל VPN", Toast.LENGTH_LONG).show(); }
             }));
         }
+        // Allow us to install updates ourselves (same permission the Files app has).
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            perm.addView(permRow("אישור התקנת עדכונים", false, () -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            android.net.Uri.parse("package:" + getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Exception e) {
+                    Toast.makeText(this, "הגדרות ← אפליקציות ← גישה מיוחדת ← התקנת אפליקציות לא מוכרות ← SMT MDM", Toast.LENGTH_LONG).show();
+                }
+            }));
+        }
         root.addView(perm);
 
         // Full on-device management (works offline), behind the PIN set in the panel.
