@@ -1358,7 +1358,8 @@ async function renderUpdates() {
     '<div class="card">' + (r.releases.length ? "<table><tr><th>גרסה</th><th>תיאור</th><th class=\"hide-sm\">תאריך</th><th></th></tr>" + r.releases.map(function (x) {
       var on = x.version_code === r.published;
       return "<tr><td><b>" + h(x.version_name) + "</b>" + (on ? ' <span class="tag active">מפורסמת</span>' : "") + "</td><td>" + h(x.notes || "") + '</td><td class="hide-sm">' + ago(x.created_at) + "</td><td>" +
-        (on ? "" : '<button class="b" data-pub="' + x.version_code + '">פרסם גרסה זו</button>') + "</td></tr>";
+        (on ? "" : '<button class="b" data-pub="' + x.version_code + '">פרסם גרסה זו</button>') +
+        (!on && S.me && S.me.is_super ? ' <button class="b r" data-del="' + x.version_code + '">מחק</button>' : "") + "</td></tr>";
     }).join("") + "</table>" : '<div class="empty">עדיין אין גרסאות</div>') + "</div>";
   $("app").innerHTML = shell(html);
   bindShell();
@@ -1371,6 +1372,12 @@ async function renderUpdates() {
     b.onclick = async function () {
       if (!confirm("לפרסם את הגרסה הזו לכל המכשירים? (פרסום אוטומטי ייכבה)")) return;
       await api("/releases/publish", { body: { versionCode: +b.dataset.pub } }); toast("פורסם"); renderUpdates();
+    };
+  });
+  document.querySelectorAll("[data-del]").forEach(function (b) {
+    b.onclick = async function () {
+      if (!confirm("למחוק לגמרי את גרסה " + b.dataset.del + "? הקובץ יוסר ולא ניתן לשחזר.")) return;
+      await api("/releases/" + b.dataset.del, { method: "DELETE" }); toast("נמחק"); renderUpdates();
     };
   });
 }

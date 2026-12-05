@@ -577,6 +577,14 @@ export default {
         const b = await body(req);
         return json(await h.publish(b.versionCode, !!b.auto));
       }
+      m = p.match(/^\/releases\/(\d+)$/);
+      if (m && method === "DELETE") {
+        if (!isSuper) return json({ error: "forbidden" }, 403);
+        const code = +m[1];
+        const r = await h.deleteRelease(code);
+        try { await env.FILES.delete(`apk/${code}.apk`); } catch (e) {}
+        return json(r);
+      }
 
       if (p === "/library" && method === "GET") return json(await h.listLibrary());
       if (p === "/library" && method === "POST") {

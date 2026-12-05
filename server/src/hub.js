@@ -285,6 +285,12 @@ export class Hub extends DurableObject {
       }
       this.sql.exec("INSERT INTO settings(key,value) VALUES('mig_chat_seed','1')");
     }
+    // One-shot: drop the abandoned "guard" releases (version codes 27–35);
+    // the R2 APK objects are removed separately. Keeps 36+ and the pre-guard ≤26.
+    if (!this.one("SELECT value FROM settings WHERE key='mig_del_guard'")) {
+      this.sql.exec("DELETE FROM releases WHERE version_code>=27 AND version_code<=35");
+      this.sql.exec("INSERT INTO settings(key,value) VALUES('mig_del_guard','1')");
+    }
     // Columns added after the first version.
     for (const col of ["account_id TEXT"]) {
       try {
@@ -1296,6 +1302,16 @@ export class Hub extends DurableObject {
       autoPublish: this.setting("auto_publish", "1") === "1",
       published: rel ? rel.version_code : null,
     };
+  }
+
+  deleteRelease(versionCode) {
+    this.sql.exec("DELETE FROM releases WHERE version_code=?", versionCode | 0);
+    // If the published pin pointed here, fall back to auto-publish (newest).
+    if (String(this.setting("published_version", "")) === String(versionCode | 0)) {
+      this.setSetting("auto_publish", "1");
+    }
+    this.pokeAll();
+    return { ok: true };
   }
 
   publish(versionCode, auto) {
