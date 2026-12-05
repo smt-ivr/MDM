@@ -17,11 +17,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -46,7 +46,6 @@ import java.util.concurrent.Executors;
 public class ManageActivity extends Activity {
 
     public static final String ACTION_CLOSE = "uk.smti.guard.CLOSE_MANAGE";
-    private static final int BLUE = 0xFF1F4E79;
     private static final long IDLE_MS = 5 * 60_000;
 
     /** Set by the PIN screen; the activity only opens right after a correct PIN. */
@@ -55,6 +54,7 @@ public class ManageActivity extends Activity {
     private float dp;
     private FrameLayout body;
     private TextView tabApps, tabPolicy;
+    private View indApps, indPolicy;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable idle = this::finish;
 
@@ -89,44 +89,61 @@ public class ManageActivity extends Activity {
         }
         unlockedAt = 0;
         dp = getResources().getDisplayMetrics().density;
+        if (Build.VERSION.SDK_INT >= 21) getWindow().setStatusBarColor(Ui.PRIMARY);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        root.setBackgroundColor(0xFFF4F6F9);
+        LinearLayout rootL = new LinearLayout(this);
+        rootL.setOrientation(LinearLayout.VERTICAL);
+        rootL.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        rootL.setBackgroundColor(Ui.BG);
 
+        // Gradient top bar
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(BLUE);
-        bar.setPadding(px(16), px(12), px(16), px(12));
+        bar.setBackground(Ui.gradient(this, Ui.PRIMARY_2, Ui.PRIMARY, 0));
+        bar.setElevation(px(3));
+        bar.setPadding(px(18), px(16), px(18), px(16));
         TextView title = new TextView(this);
         title.setText("ניהול המכשיר");
         title.setTextColor(Color.WHITE);
-        title.setTextSize(20);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
+        title.setTypeface(Ui.medium());
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Button done = new Button(this);
+        TextView done = new TextView(this);
         done.setText("סיום");
-        done.setAllCaps(false);
-        done.setTextColor(BLUE);
-        done.setBackground(round(Color.WHITE, 8));
+        done.setTypeface(Ui.medium());
+        done.setGravity(Gravity.CENTER);
+        done.setTextColor(Color.WHITE);
+        done.setBackground(Ui.ripple(this, Ui.solid(this, 0x33FFFFFF, 99), 99, 0x55FFFFFF));
         done.setOnClickListener(v -> finish());
-        bar.addView(done, new LinearLayout.LayoutParams(px(90), px(42)));
-        root.addView(bar);
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(px(84), px(40));
+        done.setLayoutParams(dl);
+        bar.addView(done);
+        rootL.addView(bar);
 
+        // Segmented tabs
         LinearLayout tabs = new LinearLayout(this);
-        tabs.setBackgroundColor(Color.WHITE);
+        tabs.setBackgroundColor(Ui.SURFACE);
+        tabs.setElevation(px(2));
+        LinearLayout tc1 = new LinearLayout(this), tc2 = new LinearLayout(this);
+        tc1.setOrientation(LinearLayout.VERTICAL);
+        tc2.setOrientation(LinearLayout.VERTICAL);
         tabApps = tab("אפליקציות");
         tabPolicy = tab("הגבלות");
-        tabs.addView(tabApps, new LinearLayout.LayoutParams(0, px(50), 1));
-        tabs.addView(tabPolicy, new LinearLayout.LayoutParams(0, px(50), 1));
-        root.addView(tabs);
+        indApps = tabIndicator();
+        indPolicy = tabIndicator();
+        tc1.addView(tabApps);
+        tc1.addView(indApps);
+        tc2.addView(tabPolicy);
+        tc2.addView(indPolicy);
+        tabs.addView(tc1, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        tabs.addView(tc2, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        rootL.addView(tabs);
         tabApps.setOnClickListener(v -> showApps());
         tabPolicy.setOnClickListener(v -> showPolicy());
 
         body = new FrameLayout(this);
-        root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        setContentView(root);
+        rootL.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        setContentView(rootL);
 
         IntentFilter f = new IntentFilter(ACTION_CLOSE);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(close, f, Context.RECEIVER_NOT_EXPORTED);
@@ -149,7 +166,6 @@ public class ManageActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
-        // Leaving the screen ends the session; the PIN is needed again.
         if (!isChangingConfigurations()) finish();
     }
 
@@ -195,7 +211,6 @@ public class ManageActivity extends Activity {
                 showLoading(false);
                 refilter();
             });
-            // Icons after the list is already on screen (the slow part).
             int n = 0;
             for (Row r : list) {
                 try {
@@ -213,17 +228,19 @@ public class ManageActivity extends Activity {
     }
 
     private void showApps() {
-        select(tabApps, tabPolicy);
+        select(true);
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(px(12), px(10), px(12), 0);
+        l.setPadding(px(14), px(14), px(14), 0);
 
         EditText search = new EditText(this);
         search.setHint("חיפוש אפליקציה");
         search.setSingleLine();
+        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         search.setText(query);
-        search.setBackground(round(Color.WHITE, 10));
-        search.setPadding(px(14), px(10), px(14), px(10));
+        search.setHintTextColor(0xFF9AA4B0);
+        search.setBackground(Ui.stroked(this, Ui.SURFACE, Ui.LINE, 14));
+        search.setPadding(px(16), px(12), px(16), px(12));
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {
             }
@@ -239,14 +256,15 @@ public class ManageActivity extends Activity {
         l.addView(search);
 
         LinearLayout chips = new LinearLayout(this);
-        chips.setPadding(0, px(8), 0, px(8));
+        chips.setPadding(0, px(10), 0, px(10));
         String[] names = {"עם אייקון", "חסומות וממתינות", "הכול"};
         List<TextView> cs = new ArrayList<>();
         for (int i = 0; i < names.length; i++) {
             TextView c = new TextView(this);
             c.setText(names[i]);
-            c.setTextSize(14);
-            c.setPadding(px(14), px(6), px(14), px(6));
+            c.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            c.setTypeface(Ui.medium());
+            c.setPadding(px(16), px(8), px(16), px(8));
             final int idx = i;
             c.setOnClickListener(v -> {
                 filter = idx;
@@ -264,6 +282,8 @@ public class ManageActivity extends Activity {
         FrameLayout listBox = new FrameLayout(this);
         ListView lv = new ListView(this);
         lv.setDivider(null);
+        lv.setClipToPadding(false);
+        lv.setPadding(0, 0, 0, px(20));
         adapter = new Adapter();
         lv.setAdapter(adapter);
         listBox.addView(lv);
@@ -274,7 +294,8 @@ public class ManageActivity extends Activity {
         ld.addView(pb);
         TextView lt = new TextView(this);
         lt.setText("טוען אפליקציות…");
-        lt.setTextSize(16);
+        lt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        lt.setTextColor(Ui.MUTED);
         lt.setPadding(0, px(12), 0, 0);
         ld.addView(lt);
         listBox.addView(ld, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -324,19 +345,20 @@ public class ManageActivity extends Activity {
                 h = new Holder();
                 LinearLayout row = new LinearLayout(ManageActivity.this);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setBackground(round(Color.WHITE, 10));
-                row.setPadding(px(12), px(10), px(12), px(10));
+                row.setBackground(Ui.stroked(ManageActivity.this, Ui.SURFACE, Ui.LINE, 16));
+                row.setPadding(px(14), px(12), px(14), px(12));
                 h.icon = new ImageView(ManageActivity.this);
-                row.addView(h.icon, new LinearLayout.LayoutParams(px(40), px(40)));
+                row.addView(h.icon, new LinearLayout.LayoutParams(px(42), px(42)));
                 LinearLayout texts = new LinearLayout(ManageActivity.this);
                 texts.setOrientation(LinearLayout.VERTICAL);
-                texts.setPadding(px(12), 0, px(12), 0);
+                texts.setPadding(px(14), 0, px(14), 0);
                 h.label = new TextView(ManageActivity.this);
-                h.label.setTextSize(16);
-                h.label.setTextColor(0xFF1B1F24);
+                h.label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+                h.label.setTextColor(Ui.INK);
+                h.label.setTypeface(Ui.medium());
                 h.label.setSingleLine();
                 h.sub = new TextView(ManageActivity.this);
-                h.sub.setTextSize(12);
+                h.sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
                 h.sub.setSingleLine();
                 texts.addView(h.label);
                 texts.addView(h.sub);
@@ -344,7 +366,7 @@ public class ManageActivity extends Activity {
                 h.sw = new Switch(ManageActivity.this);
                 row.addView(h.sw);
                 FrameLayout wrap = new FrameLayout(ManageActivity.this);
-                wrap.setPadding(0, px(3), 0, px(3));
+                wrap.setPadding(0, px(4), 0, px(4));
                 wrap.addView(row);
                 v = wrap;
                 v.setTag(h);
@@ -356,7 +378,7 @@ public class ManageActivity extends Activity {
             h.label.setText(r.label);
             boolean allowed = "allowed".equals(r.state);
             h.sub.setText(allowed ? "מותרת" : "pending".equals(r.state) ? "ממתינה לאישור (מוסתרת)" : "חסומה");
-            h.sub.setTextColor(allowed ? 0xFF1E7B34 : "pending".equals(r.state) ? 0xFFB26A00 : 0xFFB3261E);
+            h.sub.setTextColor(allowed ? Ui.GREEN : "pending".equals(r.state) ? Ui.AMBER : Ui.RED);
             h.sw.setOnCheckedChangeListener(null);
             h.sw.setChecked(allowed);
             h.sw.setOnCheckedChangeListener((btn, on) -> {
@@ -423,28 +445,25 @@ public class ManageActivity extends Activity {
     };
 
     private void showPolicy() {
-        select(tabPolicy, tabApps);
+        select(false);
         JSONObject p = Prefs.policy(this);
         if (p == null) p = new JSONObject();
         ScrollView sv = new ScrollView(this);
+        sv.setClipToPadding(false);
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(px(12), px(6), px(12), px(20));
+        l.setPadding(px(14), px(4), px(14), px(24));
         sv.addView(l);
         LinearLayout card = null;
         Map<String, EditText> fields = new HashMap<>();
         for (String[] item : POLICY) {
             if (item[0].equals("#")) {
-                TextView sec = new TextView(this);
-                sec.setText(item[1]);
-                sec.setTextColor(BLUE);
-                sec.setTypeface(Typeface.DEFAULT_BOLD);
-                sec.setPadding(px(4), px(16), px(4), px(6));
-                l.addView(sec);
+                l.addView(Ui.label(this, item[1]));
                 card = new LinearLayout(this);
                 card.setOrientation(LinearLayout.VERTICAL);
-                card.setBackground(round(Color.WHITE, 12));
-                card.setPadding(px(14), px(4), px(14), px(4));
+                card.setBackground(Ui.stroked(this, Ui.SURFACE, Ui.LINE, 18));
+                card.setElevation(px(1.5f));
+                card.setPadding(px(16), px(4), px(16), px(4));
                 l.addView(card);
                 continue;
             }
@@ -452,36 +471,49 @@ public class ManageActivity extends Activity {
                 String key = item[0].substring(1);
                 TextView t = new TextView(this);
                 t.setText(item[1]);
-                t.setTextSize(15);
-                t.setTextColor(0xFF1B1F24);
-                t.setPadding(0, px(10), 0, px(4));
+                t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                t.setTextColor(Ui.INK);
+                t.setPadding(0, px(12), 0, px(6));
                 card.addView(t);
                 LinearLayout row = new LinearLayout(this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
                 EditText e = new EditText(this);
                 e.setSingleLine();
+                e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                e.setTextColor(Ui.INK);
                 e.setTextDirection(View.TEXT_DIRECTION_LTR);
+                e.setBackground(Ui.stroked(this, Ui.FIELD, Ui.LINE, 12));
+                e.setPadding(px(12), px(10), px(12), px(10));
                 e.setText(p.optString(key, ""));
                 fields.put(key, e);
                 row.addView(e, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-                Button save = new Button(this);
+                TextView save = new TextView(this);
                 save.setText("שמירה");
-                save.setAllCaps(false);
+                save.setTypeface(Ui.medium());
+                save.setGravity(Gravity.CENTER);
+                save.setTextColor(Ui.PRIMARY);
+                save.setBackground(Ui.ripple(this, Ui.solid(this, Ui.TONAL, 12), 12, 0x332F77BD));
+                LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(px(74), px(42));
+                sl.setMarginStart(px(8));
+                save.setLayoutParams(sl);
                 save.setOnClickListener(v -> {
                     Local.setPolicy(this, key, e.getText().toString().trim());
                     Toast.makeText(this, "נשמר", Toast.LENGTH_SHORT).show();
                 });
                 row.addView(save);
-                card.addView(row);
+                LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rl.bottomMargin = px(8);
+                card.addView(row, rl);
                 continue;
             }
             String key = item[0];
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, px(8), 0, px(8));
+            row.setPadding(0, px(10), 0, px(10));
             TextView t = new TextView(this);
             t.setText(item[1]);
-            t.setTextSize(15);
-            t.setTextColor(0xFF1B1F24);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            t.setTextColor(Ui.INK);
             row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             Switch sw = new Switch(this);
             sw.setChecked(p.optBoolean(key, false));
@@ -501,41 +533,34 @@ public class ManageActivity extends Activity {
     private TextView tab(String s) {
         TextView t = new TextView(this);
         t.setText(s);
-        t.setTextSize(16);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         t.setGravity(Gravity.CENTER);
+        t.setPadding(0, px(14), 0, px(12));
+        t.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return t;
     }
 
-    private void select(TextView on, TextView off) {
-        on.setTextColor(BLUE);
-        on.setTypeface(Typeface.DEFAULT_BOLD);
-        on.setBackground(underline(BLUE));
-        off.setTextColor(0xFF5D6876);
-        off.setTypeface(Typeface.DEFAULT);
-        off.setBackground(underline(Color.WHITE));
+    private View tabIndicator() {
+        View v = new View(this);
+        v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(3)));
+        return v;
     }
 
-    private android.graphics.drawable.Drawable underline(int color) {
-        GradientDrawable line = new GradientDrawable();
-        line.setColor(color);
-        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new Drawable[]{new android.graphics.drawable.ColorDrawable(Color.WHITE), line});
-        ld.setLayerInset(1, 0, px(47), 0, 0);
-        return ld;
+    private void select(boolean appsOn) {
+        tabApps.setTextColor(appsOn ? Ui.PRIMARY : Ui.MUTED);
+        tabApps.setTypeface(appsOn ? Ui.medium() : Typeface.DEFAULT);
+        indApps.setBackgroundColor(appsOn ? Ui.PRIMARY : Color.TRANSPARENT);
+        tabPolicy.setTextColor(!appsOn ? Ui.PRIMARY : Ui.MUTED);
+        tabPolicy.setTypeface(!appsOn ? Ui.medium() : Typeface.DEFAULT);
+        indPolicy.setBackgroundColor(!appsOn ? Ui.PRIMARY : Color.TRANSPARENT);
     }
 
     private void chip(TextView c, boolean on) {
-        c.setBackground(round(on ? BLUE : Color.WHITE, 99));
-        c.setTextColor(on ? Color.WHITE : 0xFF5D6876);
+        c.setBackground(on ? Ui.gradient(this, Ui.PRIMARY_2, Ui.PRIMARY, 99) : Ui.stroked(this, Ui.SURFACE, Ui.LINE, 99));
+        c.setTextColor(on ? Color.WHITE : Ui.MUTED);
     }
 
-    private GradientDrawable round(int color, int r) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
-        g.setCornerRadius(px(r));
-        return g;
-    }
-
-    private int px(int v) {
-        return (int) (v * dp);
+    private int px(float v) {
+        return Ui.px(this, v);
     }
 }

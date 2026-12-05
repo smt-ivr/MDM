@@ -7,15 +7,16 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.Button;
+import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -29,10 +30,8 @@ import java.util.Date;
 public class MainActivity extends Activity {
 
     public static final String ACTION_REFRESH = "uk.smti.guard.REFRESH";
-    private static final int BLUE = 0xFF1F4E79;
 
     private LinearLayout root;
-    private float dp;
 
     private final BroadcastReceiver refresh = new BroadcastReceiver() {
         @Override
@@ -44,14 +43,17 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        dp = getResources().getDisplayMetrics().density;
+        if (Build.VERSION.SDK_INT >= 21) {
+            getWindow().setStatusBarColor(Ui.PRIMARY);
+        }
         ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(0xFFF4F6F9);
+        sv.setBackgroundColor(Ui.BG);
+        sv.setFillViewport(true);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        int p = px(20);
-        root.setPadding(p, p, p, p);
+        int p = px(18);
+        root.setPadding(p, px(14), p, px(26));
         sv.addView(root);
         setContentView(sv);
     }
@@ -77,25 +79,41 @@ public class MainActivity extends Activity {
 
     private void render() {
         root.removeAllViews();
+
+        // Header: logo tile + wordmark
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(0, px(4), 0, px(8));
-        android.widget.ImageView logo = new android.widget.ImageView(this);
+        head.setPadding(px(2), px(6), px(2), px(6));
+
+        LinearLayout logoTile = new LinearLayout(this);
+        logoTile.setGravity(Gravity.CENTER);
+        logoTile.setBackground(Ui.gradient(this, Ui.PRIMARY_2, Ui.PRIMARY, 15));
+        logoTile.setElevation(px(2));
+        int lp = px(9);
+        logoTile.setPadding(lp, lp, lp, lp);
+        ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.smt_logo);
-        head.addView(logo, new LinearLayout.LayoutParams(px(44), px(44)));
+        logoTile.addView(logo, new LinearLayout.LayoutParams(px(32), px(32)));
+        head.addView(logoTile, new LinearLayout.LayoutParams(px(50), px(50)));
+
         LinearLayout ht = new LinearLayout(this);
         ht.setOrientation(LinearLayout.VERTICAL);
-        ht.setPadding(px(10), 0, 0, 0);
-        TextView title = text("SMT MDM", 24, true);
-        title.setTextColor(BLUE);
-        title.setPadding(0, 0, 0, 0);
-        TextView dev = text("פותח על ידי שימי טרייטל", 12, false);
-        dev.setTextColor(0xFF5D6876);
-        dev.setPadding(0, 0, 0, 0);
+        ht.setPadding(px(12), 0, 0, 0);
+        TextView title = new TextView(this);
+        title.setText("SMT MDM");
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23);
+        title.setTypeface(Ui.medium());
+        title.setTextColor(Ui.PRIMARY);
+        title.setLetterSpacing(0.02f);
+        TextView dev = new TextView(this);
+        dev.setText("פותח על ידי שימי טרייטל");
+        dev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        dev.setTextColor(Ui.MUTED);
         ht.addView(title);
         ht.addView(dev);
         head.addView(ht);
         root.addView(head);
+
         if (Owner.isOwner(this)) renderManaged();
         else renderSetup();
     }
@@ -103,23 +121,27 @@ public class MainActivity extends Activity {
     // ---------------- before activation ----------------
 
     private void renderSetup() {
-        root.addView(text("הפעלת ניהול המכשיר", 18, true));
+        root.addView(Ui.label(this, "הפעלת ניהול המכשיר"));
 
         if (Build.VERSION.SDK_INT < 30) {
-            root.addView(card(text("בגרסת האנדרואיד הזו אין ניפוי באגים אלחוטי, ולכן צריך מחשב. חבר את המכשיר למחשב בכבל והרץ:\n\n"
-                    + "adb shell dpm set-device-owner " + getPackageName() + "/.AdminReceiver", 15, false)));
+            LinearLayout c = Ui.card(this);
+            c.addView(Ui.text(this, "בגרסת האנדרואיד הזו אין ניפוי באגים אלחוטי, ולכן צריך מחשב. חבר את המכשיר למחשב בכבל והרץ:\n\n"
+                    + "adb shell dpm set-device-owner " + getPackageName() + "/.AdminReceiver", 15, false));
+            root.addView(c);
             return;
         }
 
-        LinearLayout c1 = cardBox();
-        c1.addView(text("שם המכשיר", 15, true));
-        EditText name = new EditText(this);
+        LinearLayout c1 = Ui.card(this);
+        c1.addView(Ui.text(this, "שם המכשיר", 15, true));
+        EditText name = Ui.field(this);
         String saved = Prefs.get(this, "name");
         name.setText(saved == null ? Build.MODEL : saved);
         name.setSingleLine();
         c1.addView(name);
-        c1.addView(text("קוד סוכן (אם קיבלת)", 15, true));
-        EditText enroll = new EditText(this);
+        TextView codeLbl = Ui.text(this, "קוד סוכן (אם קיבלת)", 15, true);
+        codeLbl.setPadding(0, px(14), 0, 0);
+        c1.addView(codeLbl);
+        EditText enroll = Ui.field(this);
         enroll.setHint("לא חובה");
         String savedEnroll = Prefs.get(this, "enroll");
         if (savedEnroll != null) enroll.setText(savedEnroll);
@@ -128,15 +150,17 @@ public class MainActivity extends Activity {
         c1.addView(enroll);
         root.addView(c1);
 
-        root.addView(card(text(
+        LinearLayout steps = Ui.card(this);
+        steps.addView(Ui.text(this,
                 "1. חבר את המכשיר ל-Wi-Fi (גם נקודה חמה מהטלפון בלי אינטרנט מספיקה).\n\n"
                         + "2. הפעל אפשרויות מפתחים. ב-ZETA: הגדרות ← הגדרות מפעל ← הגדרות מפתח, והקלד 7890 ואחריו השעה הנוכחית (למשל בשעה 21: ‎789021‎). במכשיר רגיל: הגדרות ← מידע על המכשיר ← 7 הקשות על \"מספר Build\".\n\n"
                         + "3. מחק משתמשים נוספים ופרופיל אורח אם יש. את החשבונות לא צריך למחוק: האפליקציה מסתירה אותם לרגע ומחזירה.\n\n"
                         + "4. לחץ \"התחל\". במסך שייפתח הפעל \"ניפוי באגים אלחוטי\", היכנס אליו ולחץ \"התאמת מכשיר באמצעות קוד\".\n\n"
                         + "5. הקלד את הקוד בן 6 הספרות בהתראה של SMT MDM (משוך את שורת ההתראות למטה), או בשדה למטה אם המסך מפוצל.",
-                15, false)));
+                15, false));
+        root.addView(steps);
 
-        Button start = button("התחל", true);
+        TextView start = Ui.button(this, "התחל", true);
         start.setOnClickListener(v -> {
             Prefs.put(this, "name", name.getText().toString().trim());
             saveEnroll(enroll);
@@ -149,13 +173,13 @@ public class MainActivity extends Activity {
         });
         root.addView(start);
 
-        LinearLayout c2 = cardBox();
-        c2.addView(text("קוד התאמה", 15, true));
-        EditText code = new EditText(this);
+        LinearLayout c2 = Ui.card(this);
+        c2.addView(Ui.text(this, "קוד התאמה", 15, true));
+        EditText code = Ui.field(this);
         code.setInputType(InputType.TYPE_CLASS_NUMBER);
         code.setHint("6 ספרות");
         c2.addView(code);
-        Button send = button("שלח קוד", false);
+        TextView send = Ui.button(this, "שלח קוד", false);
         send.setOnClickListener(v -> {
             Prefs.put(this, "name", name.getText().toString().trim());
             saveEnroll(enroll);
@@ -164,11 +188,11 @@ public class MainActivity extends Activity {
         c2.addView(send);
         root.addView(c2);
 
-        // Root path: for devices where developer options won't enable (e.g. some Xiaomi). One tap, no ADB.
-        LinearLayout c3 = cardBox();
-        c3.addView(text("יש רוט? הפעלה בלחיצה אחת", 15, true));
-        c3.addView(text("אם המכשיר עם root (Magisk), אין צורך במצב מפתחים או ניפוי באגים.", 13, false));
-        Button rootBtn = button("הפעלה עם root", false);
+        // Root path: one tap, no ADB.
+        LinearLayout c3 = Ui.card(this);
+        c3.addView(Ui.text(this, "יש רוט? הפעלה בלחיצה אחת", 15, true));
+        c3.addView(Ui.text(this, "אם המכשיר עם root (Magisk), אין צורך במצב מפתחים או ניפוי באגים.", 13.5f, false));
+        TextView rootBtn = Ui.button(this, "הפעלה עם root", false);
         rootBtn.setOnClickListener(v -> {
             Prefs.put(this, "name", name.getText().toString().trim());
             saveEnroll(enroll);
@@ -185,9 +209,13 @@ public class MainActivity extends Activity {
 
         String st = Prefs.get(this, "act_status");
         if (st != null) {
-            TextView s = text(st, 16, true);
-            s.setTextColor(st.startsWith("שגיאה") ? 0xFFB3261E : BLUE);
-            root.addView(card(s));
+            boolean bad = st.startsWith("שגיאה");
+            LinearLayout c = Ui.card(this);
+            c.setBackground(Ui.stroked(this, bad ? Ui.RED_BG : Ui.TONAL, bad ? 0xFFE9BCBC : Ui.LINE, 20));
+            TextView s = Ui.text(this, st, 16, true);
+            s.setTextColor(bad ? Ui.RED : Ui.PRIMARY);
+            c.addView(s);
+            root.addView(c);
         }
     }
 
@@ -196,61 +224,87 @@ public class MainActivity extends Activity {
     private void renderManaged() {
         String status = Prefs.get(this, "status");
         String label;
-        int color;
+        int fg, bg;
         if ("active".equals(status)) {
             label = "המכשיר מוגן ומנוהל";
-            color = 0xFF1E7B34;
+            fg = Ui.GREEN;
+            bg = Ui.GREEN_BG;
         } else if ("pending".equals(status)) {
             label = "ממתין לאישור בממשק הניהול";
-            color = 0xFFB26A00;
+            fg = Ui.AMBER;
+            bg = Ui.AMBER_BG;
         } else {
             label = "מתחבר לשרת…";
-            color = Color.GRAY;
+            fg = Ui.MUTED;
+            bg = 0xFFECEFF3;
         }
 
-        // Status card with the shield
-        LinearLayout hero = cardBox();
+        // Hero: gradient card, shield, device name, status badge.
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
         hero.setGravity(Gravity.CENTER_HORIZONTAL);
-        android.widget.ImageView shield = new android.widget.ImageView(this);
+        hero.setBackground(Ui.gradient(this, Ui.PRIMARY_2, Ui.PRIMARY, 24));
+        hero.setElevation(px(3));
+        int hp = px(24);
+        hero.setPadding(hp, px(26), hp, px(24));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.setMargins(0, px(14), 0, 0);
+        hero.setLayoutParams(hlp);
+
+        LinearLayout ring = new LinearLayout(this);
+        ring.setGravity(Gravity.CENTER);
+        ring.setBackground(Ui.solid(this, 0x22FFFFFF, 99));
+        int rp = px(14);
+        ring.setPadding(rp, rp, rp, rp);
+        ImageView shield = new ImageView(this);
         shield.setImageResource(R.drawable.ic_shield);
-        hero.addView(shield, new LinearLayout.LayoutParams(px(84), px(84)));
-        TextView st = text(label, 21, true);
-        st.setTextColor(color);
-        st.setGravity(Gravity.CENTER);
-        hero.addView(st);
+        shield.setColorFilter(Color.WHITE);
+        ring.addView(shield, new LinearLayout.LayoutParams(px(52), px(52)));
+        hero.addView(ring);
+
         String name = Prefs.get(this, "name");
-        TextView nm = text(name == null ? Build.MODEL : name, 16, false);
+        TextView nm = new TextView(this);
+        nm.setText(name == null ? Build.MODEL : name);
+        nm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
+        nm.setTypeface(Ui.medium());
+        nm.setTextColor(Color.WHITE);
         nm.setGravity(Gravity.CENTER);
-        nm.setTextColor(0xFF5D6876);
-        hero.addView(nm);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nlp.setMargins(0, px(14), 0, px(12));
+        hero.addView(nm, nlp);
+
+        LinearLayout badge = Ui.badge(this, label, 0xFFFFFFFF, 0x26FFFFFF);
+        hero.addView(badge);
         root.addView(hero);
 
         // Details
-        LinearLayout info = cardBox();
+        LinearLayout info = Ui.card(this);
         long last = Prefs.getLong(this, "last_sync");
         info.addView(kv("סנכרון אחרון", last == 0 ? "עדיין לא" : DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(last))
                 + " · " + DateFormat.getDateInstance(DateFormat.SHORT).format(new Date(last))));
+        info.addView(divider());
         info.addView(kv("גרסה", BuildConfigCompat.versionName(this)));
+        info.addView(divider());
         info.addView(kv("מזהה מכשיר", Prefs.deviceId(this).substring(0, 8)));
         String err = Prefs.get(this, "last_error");
         if (err != null) {
-            TextView e = text("שגיאה אחרונה: " + err, 13, false);
-            e.setTextColor(0xFFB3261E);
+            TextView e = Ui.text(this, "שגיאה אחרונה: " + err, 13, false);
+            e.setTextColor(Ui.RED);
+            e.setPadding(0, px(8), 0, 0);
             info.addView(e);
         }
         root.addView(info);
 
-        // Remote view needs the accessibility service, turned on once.
         JSONObject pol = Prefs.policy(this);
         if ("active".equals(status) && pol != null && pol.optBoolean("remote_screen", false) && !RemoteAccess.enabled(this)) {
-            LinearLayout ra = cardBox();
-            ra.addView(text("כדי שמנהל המכשיר יוכל לראות ולשלוט במסך מרחוק, צריך להפעיל פעם אחת את SMT MDM בהגדרות הנגישות.", 14, false));
+            LinearLayout ra = permCard("צפייה ושליטה מרחוק",
+                    "כדי שמנהל המכשיר יוכל לראות ולשלוט במסך מרחוק, צריך להפעיל פעם אחת את SMT MDM בהגדרות הנגישות.");
             if (Build.VERSION.SDK_INT >= 33) {
-                TextView hint = text("אם המתג אפור: הגדרות ← אפליקציות ← SMT MDM ← תפריט ⋮ ← \"אישור הגדרות מוגבלות\", ואז שוב.", 13, false);
-                hint.setTextColor(0xFF5D6876);
+                TextView hint = Ui.text(this, "אם המתג אפור: הגדרות ← אפליקציות ← SMT MDM ← תפריט ⋮ ← \"אישור הגדרות מוגבלות\", ואז שוב.", 12.5f, false);
+                hint.setTextColor(Ui.MUTED);
                 ra.addView(hint);
             }
-            Button go = button("פתיחת הגדרות נגישות", false);
+            TextView go = Ui.button(this, "פתיחת הגדרות נגישות", false);
             go.setOnClickListener(v -> {
                 try {
                     startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
@@ -261,11 +315,10 @@ public class MainActivity extends Activity {
             root.addView(ra);
         }
 
-        // Usage access, given once, so the panel sees which apps were used.
         if ("active".equals(status) && !Usage.hasUsageAccess(this)) {
-            LinearLayout ua = cardBox();
-            ua.addView(text("כדי שמנהל המכשיר יראה אילו אפליקציות היו בשימוש, צריך לאשר פעם אחת גישה לנתוני שימוש.", 14, false));
-            Button go = button("פתיחת הגדרת גישה לשימוש", false);
+            LinearLayout ua = permCard("גישה לנתוני שימוש",
+                    "כדי שמנהל המכשיר יראה אילו אפליקציות היו בשימוש, צריך לאשר פעם אחת גישה לנתוני שימוש.");
+            TextView go = Ui.button(this, "פתיחת הגדרת גישה לשימוש", false);
             go.setOnClickListener(v -> {
                 try {
                     startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
@@ -277,11 +330,10 @@ public class MainActivity extends Activity {
             root.addView(ua);
         }
 
-        // Dial codes as plain numbers need the call-redirection permission, given once.
         if (needsCallRole()) {
-            LinearLayout cr = cardBox();
-            cr.addView(text("כדי שקודי החיוג יעבדו גם כמספר רגיל (מקלידים את הקוד ולוחצים חיוג), צריך לאשר פעם אחת הרשאה.", 14, false));
-            Button allow = button("אישור קודים בחיוג רגיל", false);
+            LinearLayout cr = permCard("קודי חיוג כמספר רגיל",
+                    "כדי שקודי החיוג יעבדו גם כמספר רגיל (מקלידים את הקוד ולוחצים חיוג), צריך לאשר פעם אחת הרשאה.");
+            TextView allow = Ui.button(this, "אישור קודים בחיוג רגיל", false);
             allow.setOnClickListener(v -> {
                 try {
                     android.app.role.RoleManager rm = getSystemService(android.app.role.RoleManager.class);
@@ -295,35 +347,38 @@ public class MainActivity extends Activity {
         }
 
         if (Local.allowed(this)) {
-            Button manage = button("ניהול המכשיר", true);
+            TextView manage = Ui.button(this, "ניהול המכשיר", true);
             manage.setOnClickListener(v -> askPin());
             root.addView(manage);
         }
 
-        Button sync = button("סנכרן עכשיו", !Local.allowed(this));
+        TextView sync = Ui.button(this, "סנכרן עכשיו", !Local.allowed(this));
         sync.setOnClickListener(v -> {
             AgentService.syncSoon(this);
             Toast.makeText(this, "מסנכרן…", Toast.LENGTH_SHORT).show();
         });
         root.addView(sync);
 
-        Button contact = button("יצירת קשר עם המנהל", false);
+        TextView contact = Ui.button(this, "צ'אט עם המנהל", false);
         contact.setOnClickListener(v -> startActivity(new Intent(this, ContactActivity.class)));
         root.addView(contact);
 
-        // Release with the code shown in the admin panel (works without internet), folded away.
-        TextView more = text("שחרור המכשיר עם קוד שחרור ›", 14, false);
-        more.setTextColor(0xFF5D6876);
-        more.setPadding(0, px(18), 0, px(6));
+        // Release with a release code, folded away.
+        TextView more = new TextView(this);
+        more.setText("שחרור המכשיר עם קוד שחרור ›");
+        more.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        more.setTextColor(Ui.MUTED);
+        more.setGravity(Gravity.CENTER);
+        more.setPadding(0, px(22), 0, px(8));
         root.addView(more);
-        LinearLayout c = cardBox();
+        LinearLayout c = Ui.card(this);
         c.setVisibility(View.GONE);
         more.setOnClickListener(v -> c.setVisibility(c.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
-        EditText code = new EditText(this);
+        EditText code = Ui.field(this);
         code.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         code.setHint("קוד השחרור מממשק הניהול");
         c.addView(code);
-        Button rel = button("שחרר", false);
+        TextView rel = Ui.button(this, "שחרר", false);
         rel.setOnClickListener(v -> {
             JSONObject p = Prefs.policy(this);
             String want = p == null ? null : p.optString("releaseHash", null);
@@ -338,6 +393,15 @@ public class MainActivity extends Activity {
         });
         c.addView(rel);
         root.addView(c);
+    }
+
+    private LinearLayout permCard(String title, String body) {
+        LinearLayout card = Ui.card(this);
+        TextView t = Ui.text(this, title, 16, true);
+        t.setTextColor(Ui.PRIMARY);
+        card.addView(t);
+        card.addView(Ui.text(this, body, 14, false));
+        return card;
     }
 
     private boolean needsCallRole() {
@@ -409,68 +473,31 @@ public class MainActivity extends Activity {
 
     private View kv(String k, String v) {
         LinearLayout row = new LinearLayout(this);
-        row.setPadding(0, px(4), 0, px(4));
-        TextView a = text(k, 15, false);
-        a.setTextColor(0xFF5D6876);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, px(9), 0, px(9));
+        TextView a = new TextView(this);
+        a.setText(k);
+        a.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        a.setTextColor(Ui.MUTED);
         row.addView(a, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        TextView b = text(v, 15, true);
+        TextView b = new TextView(this);
+        b.setText(v);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        b.setTypeface(Ui.medium());
+        b.setTextColor(Ui.INK);
         row.addView(b);
         return row;
     }
 
-    // ---------------- views ----------------
+    private View divider() {
+        View v = new View(this);
+        v.setBackgroundColor(Ui.LINE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, px(1)));
+        v.setLayoutParams(lp);
+        return v;
+    }
 
     private int px(int v) {
-        return (int) (v * dp);
-    }
-
-    private TextView text(String s, int size, boolean bold) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(size);
-        t.setTextColor(0xFF1B1F24);
-        t.setGravity(Gravity.START);
-        t.setTextDirection(View.TEXT_DIRECTION_RTL);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(0, px(6), 0, px(6));
-        t.setLineSpacing(0, 1.15f);
-        return t;
-    }
-
-    private LinearLayout cardBox() {
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.WHITE);
-        bg.setCornerRadius(px(12));
-        l.setBackground(bg);
-        int p = px(16);
-        l.setPadding(p, p, p, p);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, px(10), 0, 0);
-        l.setLayoutParams(lp);
-        return l;
-    }
-
-    private View card(View child) {
-        LinearLayout l = cardBox();
-        l.addView(child);
-        return l;
-    }
-
-    private Button button(String s, boolean primary) {
-        Button b = new Button(this);
-        b.setText(s);
-        b.setTextSize(17);
-        b.setAllCaps(false);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(primary ? BLUE : 0xFFE3E8EF);
-        bg.setCornerRadius(px(10));
-        b.setBackground(bg);
-        b.setTextColor(primary ? Color.WHITE : BLUE);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(52));
-        lp.setMargins(0, px(12), 0, 0);
-        b.setLayoutParams(lp);
-        return b;
+        return Ui.px(this, v);
     }
 }

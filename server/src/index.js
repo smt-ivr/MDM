@@ -258,6 +258,14 @@ export default {
       })());
       return json(added);
     }
+    // A device fetches its support-chat thread (its own messages + manager replies).
+    if (path === "/api/device/thread" && method === "GET") {
+      const auth = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      const dev = await h.authDevice(req.headers.get("x-device-id"), auth);
+      if (!dev) return json({ error: "unauthorized" }, 401);
+      const after = parseInt(url.searchParams.get("after") || "0", 10) || 0;
+      return json(await h.deviceThread(dev, after));
+    }
     if (path === "/api/device/icons" && method === "POST") {
       const auth = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       const dev = await h.authDevice(req.headers.get("x-device-id"), auth);
@@ -553,6 +561,15 @@ export default {
       if (m && method === "POST") {
         const b = await body(req);
         return json(await h.markMessage(+m[1], acct, b.reply != null ? String(b.reply) : null));
+      }
+
+      // ----- support chat (two-way) -----
+      if (p === "/chat" && method === "GET") return json(await h.chatConversations(acct));
+      m = p.match(/^\/chat\/([A-Za-z0-9-]+)$/);
+      if (m && method === "GET") return json(await h.chatThread(acct, m[1]));
+      if (m && method === "POST") {
+        const b = await body(req);
+        return json(await h.chatSendAdmin(acct, m[1], b.text));
       }
 
       if (p === "/releases" && method === "GET") return json(await h.listReleases());

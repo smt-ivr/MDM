@@ -49,6 +49,20 @@ public final class Net {
         return new JSONObject(text);
     }
 
+    public static JSONObject get(Context c, String path) throws Exception {
+        HttpURLConnection con = (HttpURLConnection) new URL(Prefs.SERVER + path).openConnection();
+        con.setConnectTimeout(20000);
+        con.setReadTimeout(30000);
+        con.setRequestMethod("GET");
+        auth(c, con);
+        int code = con.getResponseCode();
+        InputStream is = code >= 400 ? con.getErrorStream() : con.getInputStream();
+        String text = is == null ? "" : new String(readAll(is), StandardCharsets.UTF_8);
+        con.disconnect();
+        if (code >= 400) throw new HttpError(code, text.length() > 200 ? text.substring(0, 200) : text);
+        return new JSONObject(text);
+    }
+
     private static void auth(Context c, HttpURLConnection con) {
         String token = Prefs.get(c, "token");
         if (token != null) {

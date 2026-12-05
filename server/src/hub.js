@@ -267,7 +267,24 @@ export class Hub extends DurableObject {
         account_id TEXT, device_id TEXT, from_name TEXT, from_contact TEXT,
         text TEXT, created_at INTEGER NOT NULL, read INTEGER DEFAULT 0, reply TEXT, replied_at INTEGER
       );
+      CREATE TABLE IF NOT EXISTS chat (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id TEXT, device_id TEXT NOT NULL,
+        sender TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL,
+        seen_device INTEGER DEFAULT 0, seen_admin INTEGER DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS chat_dev ON chat(device_id, id);
     `);
+    // Seed the chat thread from older one-off messages, once.
+    if (!this.one("SELECT value FROM settings WHERE key='mig_chat_seed'")) {
+      for (const m of this.all("SELECT * FROM messages WHERE device_id IS NOT NULL ORDER BY id")) {
+        this.sql.exec("INSERT INTO chat(account_id,device_id,sender,text,created_at,seen_device,seen_admin) VALUES(?,?,?,?,?,1,1)",
+          m.account_id || null, m.device_id, "device", clip(m.text, 3000), m.created_at || Date.now());
+        if (m.reply) this.sql.exec("INSERT INTO chat(account_id,device_id,sender,text,created_at,seen_device,seen_admin) VALUES(?,?,?,?,?,1,1)",
+          m.account_id || null, m.device_id, "admin", clip(m.reply, 3000), m.replied_at || Date.now());
+      }
+      this.sql.exec("INSERT INTO settings(key,value) VALUES('mig_chat_seed','1')");
+    }
     // Columns added after the first version.
     for (const col of ["account_id TEXT"]) {
       try {
@@ -569,11 +586,79 @@ export class Hub extends DurableObject {
   // ---------- contact messages ----------
 
   addMessage(m) {
+    const now = Date.now();
     this.sql.exec(
       "INSERT INTO messages(account_id,device_id,from_name,from_contact,text,created_at) VALUES(?,?,?,?,?,?)",
-      m.account_id || null, m.device_id || null, clip(m.from_name, 80), clip(m.from_contact, 120), clip(m.text, 3000), Date.now()
+      m.account_id || null, m.device_id || null, clip(m.from_name, 80), clip(m.from_contact, 120), clip(m.text, 3000), now
     );
+    if (m.device_id) {
+      this.sql.exec(
+        "INSERT INTO chat(account_id,device_id,sender,text,created_at,seen_device,seen_admin) VALUES(?,?,?,?,?,1,0)",
+        m.account_id || null, m.device_id, "device", clip(m.text, 3000), now
+      );
+    }
     return { ok: true };
+  }
+
+  // ---------- support chat (two-way thread per device) ----------
+
+  /** The device fetches its own thread; admin messages get marked seen. */
+  deviceThread(dev, after) {
+    const rows = this.all(
+      "SELECT id,sender,text,created_at FROM chat WHERE device_id=? AND id>? ORDER BY id LIMIT 300",
+      dev.id, after | 0
+    );
+    this.sql.exec("UPDATE chat SET seen_device=1 WHERE device_id=? AND sender='admin' AND seen_device=0", dev.id);
+    return { messages: rows };
+  }
+
+  /** The manager sends a message to a device (from the panel). */
+  chatSendAdmin(acct, deviceId, text) {
+    const dev = this.one("SELECT * FROM devices WHERE id=?", deviceId);
+    if (!dev) return { error: "not found" };
+    if (acct.role !== "super" && dev.account_id !== acct.id) return { error: "forbidden" };
+    const t = clip(String(text || "").trim(), 3000);
+    if (!t) return { error: "empty" };
+    this.sql.exec(
+      "INSERT INTO chat(account_id,device_id,sender,text,created_at,seen_device,seen_admin) VALUES(?,?,?,?,?,0,1)",
+      dev.account_id || null, dev.id, "admin", t, Date.now()
+    );
+    // Legacy field so an older device still surfaces the latest reply.
+    this.setPolicy(dev.id, { admin_reply: t });
+    return { ok: true };
+  }
+
+  /** The list of conversations for the panel, with the last line and unread count. */
+  chatConversations(acct) {
+    const mine = acct.role === "super" ? "" : "WHERE c.account_id=?";
+    const args = acct.role === "super" ? [] : [acct.id];
+    const rows = this.all(
+      `SELECT c.device_id,
+              d.name AS device_name, a.name AS account_name,
+              (SELECT text FROM chat x WHERE x.device_id=c.device_id ORDER BY x.id DESC LIMIT 1) AS last_text,
+              (SELECT sender FROM chat x WHERE x.device_id=c.device_id ORDER BY x.id DESC LIMIT 1) AS last_sender,
+              (SELECT created_at FROM chat x WHERE x.device_id=c.device_id ORDER BY x.id DESC LIMIT 1) AS last_at,
+              (SELECT COUNT(*) FROM chat x WHERE x.device_id=c.device_id AND x.sender='device' AND x.seen_admin=0) AS unread
+       FROM chat c
+       LEFT JOIN devices d ON d.id=c.device_id
+       LEFT JOIN accounts a ON a.id=c.account_id
+       ${mine}
+       GROUP BY c.device_id
+       ORDER BY last_at DESC LIMIT 200`,
+      ...args
+    );
+    const unread = rows.reduce((n, r) => n + (r.unread || 0), 0);
+    return { conversations: rows, unread };
+  }
+
+  /** The panel opens one device's thread; device messages get marked seen. */
+  chatThread(acct, deviceId) {
+    const dev = this.one("SELECT * FROM devices WHERE id=?", deviceId);
+    if (!dev) return { error: "not found" };
+    if (acct.role !== "super" && dev.account_id !== acct.id) return { error: "forbidden" };
+    const rows = this.all("SELECT id,sender,text,created_at FROM chat WHERE device_id=? ORDER BY id LIMIT 500", dev.id);
+    this.sql.exec("UPDATE chat SET seen_admin=1 WHERE device_id=? AND sender='device' AND seen_admin=0", dev.id);
+    return { device_id: dev.id, device_name: dev.name, messages: rows };
   }
 
   listMessages(acct) {

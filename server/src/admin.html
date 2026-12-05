@@ -81,6 +81,38 @@ th{color:var(--muted);font-weight:500;font-size:13px}
 .code{font-family:ui-monospace,Consolas,monospace;direction:ltr;display:inline-block}
 .big{font-size:22px;letter-spacing:2px}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#1b1f24;color:#fff;padding:10px 18px;border-radius:10px;opacity:0;transition:.2s;pointer-events:none;z-index:20;max-width:90vw}
+/* --- modern refresh --- */
+header{background-image:linear-gradient(120deg,var(--blue),var(--blue2));border-bottom:0;box-shadow:0 6px 24px -14px rgba(15,23,42,.55)}
+header h1,header h1 a,header .muted,#whoami{color:#fff!important}
+nav button{color:rgba(255,255,255,.82)}
+nav button.on{background:rgba(255,255,255,.18);color:#fff}
+header button.b{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.28);color:#fff}
+header button.b:hover{background:rgba(255,255,255,.24)}
+.card{border-radius:16px;box-shadow:0 10px 30px -22px rgba(15,23,42,.35)}
+button.p{background-image:linear-gradient(120deg,var(--blue2),var(--blue));box-shadow:0 8px 20px -12px rgba(31,78,121,.8)}
+@media (prefers-color-scheme:dark){header h1,header h1 a,nav button.on{color:#eaf2fb!important}.card{box-shadow:0 12px 30px -24px #000}}
+/* --- support chat --- */
+.chatwrap{display:grid;grid-template-columns:300px 1fr;gap:14px;align-items:start}
+.convlist{display:flex;flex-direction:column;gap:6px;max-height:72vh;overflow:auto}
+.conv{display:flex;flex-direction:column;gap:3px;padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:var(--card);cursor:pointer}
+.conv:hover{border-color:var(--blue2)}
+.conv.on{border-color:var(--blue);background:var(--chip)}
+.conv .top{display:flex;align-items:center;gap:8px}
+.conv .nm{font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.conv .last{color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge{background:var(--red);color:#fff;border-radius:99px;font-size:12px;min-width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;padding:0 6px;flex:none}
+.chatbox{display:flex;flex-direction:column;height:72vh;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 10px 30px -22px rgba(15,23,42,.35)}
+.chathead{padding:13px 16px;border-bottom:1px solid var(--line);font-weight:600;background:var(--bg)}
+.chatthread{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.bub{max-width:76%;padding:9px 13px;border-radius:16px;font-size:14.5px;line-height:1.45;white-space:pre-wrap;word-break:break-word;box-shadow:0 2px 6px -3px rgba(15,23,42,.25)}
+.bub .t{display:block;font-size:11px;margin-top:4px;opacity:.7}
+.bub.me{align-self:flex-start;background-image:linear-gradient(120deg,var(--blue2),var(--blue));color:#fff;border-bottom-right-radius:5px}
+.bub.them{align-self:flex-end;background:var(--chip);color:var(--text);border-bottom-left-radius:5px}
+.chatinput{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line);background:var(--bg)}
+.chatinput textarea{resize:none;border-radius:22px;min-height:44px;max-height:120px}
+.chatinput button{border-radius:22px;padding:0 20px;flex:none}
+.chatempty{flex:1;display:flex;align-items:center;justify-content:center;color:var(--muted);text-align:center;padding:30px}
+@media (max-width:720px){.chatwrap{grid-template-columns:1fr}.convlist{max-height:none;flex-direction:row;overflow-x:auto}.conv{min-width:200px}.chatbox{height:64vh}}
 #toast.show{opacity:1}
 .empty{padding:26px;text-align:center;color:var(--muted)}
 :root{--navy:#1e293b;--navy2:#0f172a}
@@ -264,7 +296,7 @@ function loadGoogle(clientId) {
 function shell(inner) {
   var nav = [["devices", "מכשירים"]];
   if (S.me && S.me.is_super) nav.push(["agents", "סוכנים"], ["settings", "הגדרות"]);
-  nav.push(["library", "התקנות"], ["updates", "עדכונים"], ["messages", "פניות" + (S.unread ? " (" + S.unread + ")" : "")]);
+  nav.push(["library", "התקנות"], ["updates", "עדכונים"], ["messages", "צ'אט" + (S.unread ? " (" + S.unread + ")" : "")]);
   return '<header><h1><a href="#" data-go="devices"><img src="/mdm/logo.png" alt="" style="height:26px;vertical-align:middle;margin-left:8px" onerror="this.style.display=\'none\'">ניהול מכשירים</a></h1><nav>' +
     nav.map(function (n) { return '<button data-go="' + n[0] + '" class="' + (S.view === n[0] || (S.view === "device" && n[0] === "devices") ? "on" : "") + '">' + n[1] + "</button>"; }).join("") +
     '</nav><span class="muted" style="font-size:13px" id="whoami"></span><button class="b" id="mypass">סיסמה</button><button class="b" id="logout">יציאה</button></header><main>' + inner + "</main>";
@@ -1430,23 +1462,68 @@ async function renderSettings() {
   };
 }
 
-// ---------- messages / inquiries ----------
+// ---------- support chat ----------
 async function renderMessages() {
-  var d = await api("/messages");
+  var d = await api("/chat");
   S.unread = d.unread;
-  var html = '<div class="card"><h2>פניות מהמכשירים</h2><div class="muted">הודעות שנשלחו מהאפליקציה שבמכשירים.</div></div>';
-  html += d.messages.length ? d.messages.map(function (m) {
-    return '<div class="msg ' + (m.read ? "" : "unread") + '"><div class="row"><b class="grow">' + h(m.from_name || "מכשיר") + (m.device_name ? " · " + h(m.device_name) : "") + '</b><span class="muted" style="font-size:12px">' + ago(m.created_at) + "</span></div>" +
-      (m.account_name ? '<div class="muted" style="font-size:12px">סוכן: ' + h(m.account_name) + "</div>" : "") +
-      '<div style="margin:6px 0;white-space:pre-wrap">' + h(m.text) + "</div>" +
-      (m.from_contact ? '<div class="muted" style="font-size:13px">ליצירת קשר: <span dir="ltr">' + h(m.from_contact) + "</span></div>" : "") +
-      (m.reply ? '<div class="banner" style="margin-top:6px;color:var(--text)"><b>תשובה:</b> ' + h(m.reply) + "</div>" : "") +
-      '<div class="row" style="margin-top:8px">' + (m.read ? "" : '<button class="b" data-read="' + m.id + '">סמן כנקרא</button>') + '<button class="b" data-reply="' + m.id + '">תשובה</button></div></div>';
-  }).join("") : '<div class="card empty">אין פניות</div>';
+  var convs = d.conversations || [];
+  // Keep the open conversation across refreshes; otherwise open the first.
+  if (!S.chatDevice || !convs.some(function (c) { return c.device_id === S.chatDevice; })) {
+    S.chatDevice = convs.length ? convs[0].device_id : null;
+  }
+  var list = convs.length ? convs.map(function (c) {
+    var pre = c.last_sender === "admin" ? "אתה: " : "";
+    return '<div class="conv ' + (c.device_id === S.chatDevice ? "on" : "") + '" data-dev="' + h(c.device_id) + '">' +
+      '<div class="top"><span class="nm">' + h(c.device_name || "מכשיר") + "</span>" +
+      (c.unread ? '<span class="badge">' + c.unread + "</span>" : "") +
+      '<span class="muted" style="font-size:11px">' + ago(c.last_at) + "</span></div>" +
+      '<div class="last">' + h(pre + (c.last_text || "")) + "</div>" +
+      (c.account_name && S.me && S.me.is_super ? '<div class="muted" style="font-size:11px">סוכן: ' + h(c.account_name) + "</div>" : "") +
+      "</div>";
+  }).join("") : '<div class="muted" style="padding:16px">אין שיחות עדיין</div>';
+
+  var html = '<div class="chatwrap"><div class="convlist">' + list + "</div>" +
+    '<div class="chatbox" id="chatbox"><div class="chatempty">בחר שיחה כדי להשיב</div></div></div>';
   $("app").innerHTML = shell(html);
   bindShell();
-  document.querySelectorAll("[data-read]").forEach(function (b) { b.onclick = async function () { await api("/messages/" + b.dataset.read, { body: {} }); renderMessages(); }; });
-  document.querySelectorAll("[data-reply]").forEach(function (b) { b.onclick = async function () { var t = prompt("תשובה לפנייה (נשמרת לתיעוד):"); if (t) { await api("/messages/" + b.dataset.reply, { body: { reply: t } }); renderMessages(); } }; });
+  document.querySelectorAll("[data-dev]").forEach(function (el) {
+    el.onclick = function () { S.chatDevice = el.dataset.dev; openChat(el.dataset.dev); };
+  });
+  if (S.chatDevice) openChat(S.chatDevice);
+}
+
+async function openChat(devId) {
+  var box = $("chatbox");
+  if (!box) return;
+  var d = await api("/chat/" + devId);
+  var msgs = (d.messages || []).map(function (m) {
+    var who = m.sender === "admin" ? "me" : "them";
+    return '<div class="bub ' + who + '">' + h(m.text) + '<span class="t">' + ago(m.created_at) + "</span></div>";
+  }).join("") || '<div class="chatempty">אין הודעות בשיחה זו</div>';
+  box.innerHTML = '<div class="chathead">' + h(d.device_name || "מכשיר") + "</div>" +
+    '<div class="chatthread" id="thread">' + msgs + "</div>" +
+    '<div class="chatinput"><textarea id="chatmsg" rows="1" placeholder="כתוב תשובה…"></textarea>' +
+    '<button class="b p" id="chatsend">שליחה</button></div>';
+  var th = $("thread"); th.scrollTop = th.scrollHeight;
+  var ta = $("chatmsg");
+  ta.oninput = function () { ta.style.height = "auto"; ta.style.height = Math.min(120, ta.scrollHeight) + "px"; };
+  async function send() {
+    var t = ta.value.trim();
+    if (!t) return;
+    ta.value = ""; ta.style.height = "auto";
+    await api("/chat/" + devId, { body: { text: t } });
+    await openChat(devId);
+    // Refresh the conversation list (last line / unread) without losing the open chat.
+    api("/chat").then(function (x) { S.unread = x.unread; updateNavUnread(); });
+  }
+  $("chatsend").onclick = send;
+  ta.onkeydown = function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } };
+  ta.focus();
+}
+
+function updateNavUnread() {
+  var b = document.querySelector('nav button[data-go="messages"]');
+  if (b) b.textContent = "צ'אט" + (S.unread ? " (" + S.unread + ")" : "");
 }
 
 // ---------- start ----------
