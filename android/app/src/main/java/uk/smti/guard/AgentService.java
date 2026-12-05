@@ -266,13 +266,8 @@ public class AgentService extends Service {
 
     // ---------------------------------------------------------------
 
-    /** The agent runs when it manages the device: either Device Owner, or guard mode (no owner). */
-    private boolean active() {
-        return Owner.isOwner(this) || "1".equals(Prefs.get(this, "guard"));
-    }
-
     private void syncNow() {
-        if (!active()) return;
+        if (!Owner.isOwner(this)) return;
         try {
             if (Prefs.get(this, "token") == null) register();
             sync();
@@ -312,8 +307,7 @@ public class AgentService extends Service {
         JSONObject b = new JSONObject();
         b.put("versionCode", BuildConfigCompat.versionCode(this));
         b.put("versionName", BuildConfigCompat.versionName(this));
-        b.put("isOwner", Owner.isOwner(this));
-        b.put("guard", "1".equals(Prefs.get(this, "guard")));
+        b.put("isOwner", true);
         String hash = Apps.hash(this);
         b.put("appsHash", hash);
         boolean sendApps = !hash.equals(Prefs.get(this, "sent_apps_hash")) || "1".equals(Prefs.get(this, "force_apps"));
@@ -391,11 +385,7 @@ public class AgentService extends Service {
             Prefs.put(this, "policy", policy.toString());
             Prefs.clearTemp(this);
             try {
-                if (Owner.isOwner(this)) Prefs.put(this, "apply_error", Owner.apply(this, policy));
-                else if ("1".equals(Prefs.get(this, "guard"))) {
-                    Guard.applyAdmin(this, policy);
-                    FirewallVpn.update(this, policy); // local firewall works without owner (one-time VPN consent)
-                }
+                Prefs.put(this, "apply_error", Owner.apply(this, policy));
             } catch (Throwable t) {
                 Prefs.put(this, "apply_error", "apply: " + t);
             }
@@ -592,9 +582,6 @@ public class AgentService extends Service {
     private void selfUpdate(JSONObject upd) {
         int vc = upd.optInt("versionCode");
         if (vc <= BuildConfigCompat.versionCode(this)) return;
-        // Guard mode can't install silently, so never auto-install (it would pop an "install blocked"
-        // dialog). The new version is only downloaded on the device via the "update available" button.
-        if (!Owner.isOwner(this)) return;
         // Retry the same version at most every 10 minutes.
         if (vc == (int) Prefs.getLong(this, "upd_vc") && System.currentTimeMillis() - Prefs.getLong(this, "upd_at") < 600_000) return;
         Prefs.putLong(this, "upd_vc", vc);

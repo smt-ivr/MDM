@@ -17,7 +17,6 @@ export const DEFAULT_POLICY = {
   block_date_time: false,
   block_locale: false,
   block_status_bar: false,
-  block_shade: false, // guard mode: pull the notification shade shut (accessibility, no owner)
   no_lock_screen: true, // no keyguard: the screen comes back straight to the app
   // network
   wifi_off: false, // keep Wi-Fi turned off
@@ -80,8 +79,6 @@ export const DEFAULT_POLICY = {
   remote_camera: false, // the admin may view the camera
   remote_notice: false, // show a notice on the device while its screen is watched
   agent_always: true, // the agent runs all the time (instant changes); off = wakes every 15 minutes, nothing stays running
-  // guard mode (no device owner): which Settings screens to auto-close
-  blocked_settings: [],
   // managing from the device itself
   local_admin: false, // a management screen inside the app, behind a PIN
   local_pin: "",
@@ -89,7 +86,7 @@ export const DEFAULT_POLICY = {
 };
 
 const POLICY_STRINGS = ["kiosk_pkg", "wifi_allowed", "vpn_pkg", "private_dns", "proxy", "local_pin", "net_mode", "dns_block", "dns_upstream", "open_code", "admin_reply"];
-const POLICY_LISTS = ["dial_codes", "net_apps", "protect_apps", "no_uninstall_apps", "no_control_apps", "no_disable_apps", "kiosk_apps", "app_rules", "schedules", "blocked_settings"];
+const POLICY_LISTS = ["dial_codes", "net_apps", "protect_apps", "no_uninstall_apps", "no_control_apps", "no_disable_apps", "kiosk_apps", "app_rules", "schedules"];
 
 function cleanList(k, v) {
   if (!Array.isArray(v)) return [];
@@ -290,11 +287,6 @@ export class Hub extends DurableObject {
       } catch {
         // already there
       }
-    }
-    for (const col of ["guard INTEGER DEFAULT 0"]) {
-      try {
-        this.sql.exec("ALTER TABLE devices ADD COLUMN " + col);
-      } catch {}
     }
     for (const col of ["disabled INTEGER DEFAULT 0"]) {
       try {
@@ -813,8 +805,8 @@ export class Hub extends DurableObject {
     const now = Date.now();
 
     this.sql.exec(
-      `UPDATE devices SET last_seen=?, ip=?, version_code=?, version_name=?, is_owner=?, guard=?, last_error=? WHERE id=?`,
-      now, ip, body.versionCode | 0, clip(body.versionName, 30), body.isOwner ? 1 : 0, body.guard ? 1 : 0, clip(body.error, 500), d.id
+      `UPDATE devices SET last_seen=?, ip=?, version_code=?, version_name=?, is_owner=?, last_error=? WHERE id=?`,
+      now, ip, body.versionCode | 0, clip(body.versionName, 30), body.isOwner ? 1 : 0, clip(body.error, 500), d.id
     );
 
     if (body.info && typeof body.info === "object") {
@@ -1015,7 +1007,7 @@ export class Hub extends DurableObject {
     const scope = acct && acct.role !== "super" ? "WHERE d.account_id=?" : "";
     const args = acct && acct.role !== "super" ? [acct.id] : [];
     const rows = this.all(`
-      SELECT d.id, d.name, d.model, d.manufacturer, d.android, d.version_code, d.version_name, d.status, d.is_owner, d.guard,
+      SELECT d.id, d.name, d.model, d.manufacturer, d.android, d.version_code, d.version_name, d.status, d.is_owner,
              d.created_at, d.approved_at, d.last_seen, d.last_error, d.info, d.loc, d.policy, d.account_id,
              (SELECT name FROM accounts a WHERE a.id=d.account_id) AS account_name,
              (SELECT COUNT(*) FROM apps a WHERE a.device_id=d.id AND a.state='pending' AND a.installed=1) AS pending_apps,

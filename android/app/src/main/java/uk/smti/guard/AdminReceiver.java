@@ -11,13 +11,8 @@ public class AdminReceiver extends DeviceAdminReceiver {
         return new ComponentName(c.getApplicationContext(), AdminReceiver.class);
     }
 
-    public static boolean isAdminActive(Context c) {
-        android.app.admin.DevicePolicyManager dpm = c.getSystemService(android.app.admin.DevicePolicyManager.class);
-        return dpm != null && dpm.isAdminActive(component(c));
-    }
-
     @Override
     public void onEnabled(Context c, Intent intent) {
-        AgentService.start(c);
+        if (Owner.isOwner(c)) AgentService.start(c);
     }
 }

@@ -8,7 +8,6 @@ import android.content.Intent;
 public class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent intent) {
-        // Restart the agent after boot/update in both full-admin and guard mode.
-        if (Owner.isOwner(c) || "1".equals(Prefs.get(c, "guard"))) AgentService.start(c);
+        if (Owner.isOwner(c)) AgentService.start(c);
     }
 }

@@ -342,7 +342,6 @@ async function renderDevices() {
       if (x.loc) chips.push('<span class="chip">מיקום ' + ago(x.loc.at) + "</span>");
       if (x.local_admin) chips.push('<span class="chip">ניהול במכשיר</span>');
       if (S.me && S.me.is_super) chips.push('<span class="chip">' + (x.account_name ? "סוכן: " + h(x.account_name) : "ללא שיוך") + "</span>");
-      if (!x.is_owner && x.guard) chips.push('<span class="chip">מצב שומר</span>');
       chips.push('<span class="chip">גרסה ' + h(x.version_name || "?") + "</span>");
       if (x.last_error) chips.push('<span class="chip bad">שגיאה</span>');
       return '<div class="dev" data-id="' + h(x.id) + '"><span class="dot ' + (x.online ? "on" : "") + '"></span><div class="grow"><div><b>' + h(x.name) + '</b> <span class="tag ' + h(x.status) + '">' + h(STATUS[x.status] || x.status) + "</span> " + extra.join(" ") + '</div><div class="chips">' +
@@ -420,7 +419,6 @@ async function renderDevice() {
   if (!S.pub) { try { S.pub = (await api("/devices")).published; } catch (e) {} }
   S.data = data;
   var d = data.device;
-  S.guard = !d.is_owner && !!d.guard; // guard mode: accessibility + plain device admin, no Device Owner
   var i = d.info || {};
   var pills = [];
   if (i.battery != null) pills.push(["סוללה", i.battery + "%" + (i.charging ? " ⚡" : ""), i.battery < 20 && !i.charging ? "bad" : ""]);
@@ -434,7 +432,7 @@ async function renderDevice() {
   if (d.policy.remote_camera) caps.push(i.cam ? '<span class="cap on">מצלמה</span>' : '<span class="cap wait">מצלמה — ממתין</span>');
   var head = '<div class="card dev-head"><div class="row"><span class="dot ' + (d.online ? "on" : "") + '"></span><div class="grow"><div class="row" style="gap:8px"><h2 style="margin:0">' + h(d.name) +
     '</h2><span class="tag ' + h(d.status) + '">' + h(STATUS[d.status] || d.status) + "</span>" + (d.live ? '<span class="live">● חי</span>' : '<span class="muted" style="font-size:13px">נראה ' + ago(d.last_seen) + "</span>") + "</div>" +
-    '<div class="muted" style="font-size:13px;margin-top:2px">' + h([d.manufacturer, d.model].filter(Boolean).join(" ")) + " · אנדרואיד " + h(d.android) + " · אפליקציה " + h(d.version_name || "?") + (d.is_owner ? ' · <span class="ok">ניהול מלא</span>' : d.guard ? ' · <span class="tag">מצב שומר</span>' : ' · <span class="bad">אין הרשאת ניהול</span>') + "</div></div>" +
+    '<div class="muted" style="font-size:13px;margin-top:2px">' + h([d.manufacturer, d.model].filter(Boolean).join(" ")) + " · אנדרואיד " + h(d.android) + " · אפליקציה " + h(d.version_name || "?") + (d.is_owner ? "" : ' · <span class="bad">לא מנהל מכשיר</span>') + "</div></div>" +
     '<button class="b" id="rename">שינוי שם</button>' + (S.me && S.me.is_super ? '<button class="b" id="assign">שיוך לסוכן</button>' : "") + "</div>" +
     '<div class="pills">' + pills.map(pill).join("") + caps.join("") + "</div>" +
     (d.last_error ? '<div class="bad" style="margin-top:8px;font-size:13px">שגיאה מהמכשיר: ' + h(d.last_error) + "</div>" : "") +
@@ -447,14 +445,6 @@ async function renderDevice() {
   var groups = [["שליטה", [["apps", "אפליקציות"], ["net", "אינטרנט"], ["kiosk", "קיוסק"], ["times", "זמנים וקודים"], ["policy", "הגבלות"]]],
     ["חי", [["screen", "מסך"], ["camera", "מצלמה"], ["actions", "פעולות"]]],
     ["מידע", [["info", "מיקום ומידע"], ["install", "התקנה"], ["log", "היסטוריה"]]]];
-  if (S.guard) {
-    // Hide what a guard device (no Device Owner) can't do: remote install/uninstall and camera.
-    // The firewall (net) works via a local VPN with one-time consent, so it stays.
-    var hide = { camera: 1, install: 1 };
-    groups = groups.map(function (g) { return [g[0], g[1].filter(function (t) { return !hide[t[0]]; })]; }).filter(function (g) { return g[1].length; });
-    var visible = {}; groups.forEach(function (g) { g[1].forEach(function (t) { visible[t[0]] = 1; }); });
-    if (!visible[S.tab]) S.tab = "apps";
-  }
   var tabsHtml = groups.map(function (g) {
     return '<span class="tabgroup">' + g[1].map(function (t) { return '<button data-tab="' + t[0] + '" class="' + (S.tab === t[0] ? "on" : "") + '">' + t[1] + "</button>"; }).join("") + "</span>";
   }).join('<span class="tabsep"></span>');
@@ -561,18 +551,7 @@ function tabPolicy() {
   var p = S.data.device.policy;
   var apps = S.data.apps.filter(function (a) { return a.installed && (a.launcher || !a.system); });
   var html = "";
-  var list = POLICY;
-  if (S.guard) {
-    // Only the restrictions a guard device actually enforces (no Device Owner). The rest is hidden.
-    var GUARD_OK = { remote_screen: 1, remote_notice: 1, agent_always: 1, block_camera: 1, local_admin: 1, local_pin: 1, track_location: 1 };
-    list = [];
-    var pendSec = null;
-    POLICY.forEach(function (x) {
-      if (x[0] === "sec") { pendSec = x; return; }
-      if (GUARD_OK[x[0]]) { if (pendSec) { list.push(pendSec); pendSec = null; } list.push(x); }
-    });
-  }
-  list.forEach(function (x) {
+  POLICY.forEach(function (x) {
     if (x[0] === "sec") { html += '<div class="sec">' + h(x[1]) + "</div>"; return; }
     var desc = x[2] ? '<div class="muted"' + (x[3] === "danger" ? ' style="color:var(--red)"' : "") + ">" + h(x[2]) + "</div>" : "";
     if (x[3] === "text") {
@@ -585,31 +564,9 @@ function tabPolicy() {
       html += '<div class="switch"><div><div>' + h(x[1]) + "</div>" + desc + '</div><label class="tg"><input type="checkbox" data-k="' + x[0] + '"' + (p[x[0]] ? " checked" : "") + (x[3] === "danger" ? ' data-danger="1"' : "") + "><span></span></label></div>";
     }
   });
-  // Block Settings screens (works in guard mode on devices without full admin, e.g. Qin J36).
-  var SET = [["developer", "אפשרויות למפתחים"], ["accessibility", "נגישות"], ["device_admin", "מנהלי התקן"], ["apps", "ניהול אפליקציות"], ["security", "אבטחה / נעילת מסך"], ["unknown", "התקנת אפליקציות לא מוכרות"], ["reset", "איפוס יצרן"], ["accounts", "חשבונות"], ["google", "חשבון Google ושירותי Google"], ["network", "רשת ו‑Wi‑Fi"], ["vpn", "VPN"], ["date", "תאריך ושעה"], ["all_settings", "חסום את כל ההגדרות"]];
-  var bset = p.blocked_settings || [];
-  html += '<div class="sec">חסימת מסכי הגדרות</div><div class="muted">כשהמשתמש נכנס למסך מסומן — הוא נסגר מיד. חוסם כניסה למקומות רגישים בהגדרות (עובד גם במכשירים בלי הרשאת ניהול מלאה).</div>';
-  if (S.guard) html += '<div class="switch"><div>חסימת וילון ההתראות<div class="muted">משיכת שורת ההתראות מלמעלה נסגרת מיד (אנדרואיד 12+)</div></div><label class="tg"><input type="checkbox" data-k="block_shade"' + (p.block_shade ? " checked" : "") + '><span></span></label></div>';
-  SET.forEach(function (x) {
-    if (S.guard && x[0] === "reset") {
-      html += '<div class="switch"><div>' + h(x[1]) + ' <span class="muted">(תמיד חסום)</span></div><label class="tg"><input type="checkbox" checked disabled><span></span></label></div>';
-      return;
-    }
-    html += '<div class="switch"><div>' + h(x[1]) + '</div><label class="tg"><input type="checkbox" data-set="' + x[0] + '"' + (bset.indexOf(x[0]) >= 0 ? " checked" : "") + "><span></span></label></div>";
-  });
-  var guardNote = S.guard ?
-    '<div class="banner" style="color:var(--text);margin-bottom:8px">מכשיר במצב שומר (בלי הרשאת ניהול מלאה). מוצגות כאן רק ההגבלות שבאמת נאכפות במכשיר כזה: חסימת אפליקציות, חסימת מסכי הגדרות (לבחירתך — כולל Google וניהול אפליקציות), חסימת וילון ההתראות, חסימת מצלמה, קיוסק, מעקב מיקום וצפייה במסך. איפוס יצרן חסום תמיד. הגבלות שדורשות הרשאת ניהול מלאה הוסתרו.</div>' : "";
-  html = '<div class="row" style="margin-bottom:6px"><span class="muted grow">כל שינוי נשלח למכשיר מיד.</span><button class="b" id="copyset">העתקת ההגדרות למכשירים אחרים</button></div>' + guardNote + html;
+  html = '<div class="row" style="margin-bottom:6px"><span class="muted grow">כל שינוי נשלח למכשיר מיד.</span><button class="b" id="copyset">העתקת ההגדרות למכשירים אחרים</button></div>' + html;
   $("tabbody").innerHTML = html;
   $("copyset").onclick = copyDialog;
-  document.querySelectorAll("[data-set]").forEach(function (c) {
-    c.onchange = async function () {
-      var l = (pol().blocked_settings || []).slice(), i = l.indexOf(c.dataset.set);
-      if (c.checked && i < 0) l.push(c.dataset.set);
-      if (!c.checked && i >= 0) l.splice(i, 1);
-      try { await savePolicy({ blocked_settings: l }); } catch (e) { c.checked = !c.checked; }
-    };
-  });
   async function save(k, v) {
     if (k === "local_pin" && v && !/^[0-9]{4,12}$/.test(v)) { toast("הקוד צריך להיות 4 עד 12 ספרות"); return; }
     var b = {}; b[k] = v;
@@ -951,7 +908,7 @@ async function tabNet() {
       '<div class="sec">לאן האפליקציות פונות</div><div class="muted">הכתובות שכל אפליקציה ביקשה בשבועיים האחרונים. אפשר לחסום מכאן ישירות.</div>' +
       '<div class="switch"><div>איסוף הכתובות</div><label class="tg"><input type="checkbox" id="dnslog"' + (p.dns_log ? " checked" : "") + '><span></span></label></div><div id="dnsact" class="muted">טוען…</div>';
   }
-  if (!S.guard) html += '<div class="sec">מתקדם</div>' +
+  html += '<div class="sec">מתקדם</div>' +
     '<div class="field"><div>VPN חיצוני קבוע</div><div class="muted">אפליקציית VPN אחרת שתפעל תמיד. לא פעיל כשחומת האש דלוקה.</div><div class="row" style="margin-top:6px"><select id="vpnpkg" style="flex:1"><option value="">ללא</option>' +
     userApps().map(function (a) { return '<option value="' + h(a.pkg) + '"' + (p.vpn_pkg === a.pkg ? " selected" : "") + ">" + h(a.label || a.pkg) + "</option>"; }).join("") + "</select></div></div>" +
     '<div class="switch"><div>בלי אינטרנט בלי ה‑VPN החיצוני</div><label class="tg"><input type="checkbox" data-k2="vpn_lockdown"' + (p.vpn_lockdown ? " checked" : "") + '><span></span></label></div>' +
@@ -982,7 +939,7 @@ async function tabNet() {
     $("dnslog").onchange = function () { savePolicy({ dns_log: this.checked }); };
     loadDnsActivity();
   }
-  if ($("vpnpkg")) $("vpnpkg").onchange = function () { savePolicy({ vpn_pkg: this.value }); };
+  $("vpnpkg").onchange = function () { savePolicy({ vpn_pkg: this.value }); };
   document.querySelectorAll("[data-k2]").forEach(function (c) { c.onchange = function () { var b = {}; b[c.dataset.k2] = c.checked; savePolicy(b); }; });
   document.querySelectorAll("[data-savet]").forEach(function (b) { b.onclick = function () { var x = {}; x[b.dataset.savet] = $(b.dataset.from).value.trim(); savePolicy(x); }; });
 }
@@ -1020,16 +977,13 @@ async function loadDnsActivity() {
 function tabKiosk() {
   var p = pol(), apps = (p.kiosk_apps && p.kiosk_apps.length) ? p.kiosk_apps : (p.kiosk_pkg ? [p.kiosk_pkg] : []);
   var on = apps.length > 0;
-  var feats = S.guard ? [] : [["kiosk_status", "שורת מצב (שעה, סוללה)"], ["kiosk_power", "תפריט כיבוי"], ["kiosk_home", "כפתור בית (חוזר למסך הקיוסק)"], ["kiosk_recents", "כפתור אפליקציות אחרונות (דורש כפתור בית)"], ["kiosk_notifications", "התראות (דורש כפתור בית)"]];
-  var desc = S.guard
-    ? 'במצב שומר הקיוסק עובד כך: כל אפליקציה שלא בחרת נסגרת מיד כשפותחים אותה, ושורת ההתראות נסגרת מאליה. כדי שזה יהיה מסך בית מלא — באפליקציה שבמכשיר לוחצים "הפוך למסך הבית (קיוסק)" ובוחרים את SMT MDM כמסך הבית; אז יוצג מסך בית שמציג רק את האפליקציות שבחרת (ותמיד אייקון לניהול). חשוב: בלי הרשאת ניהול מלאה אי אפשר למנוע יציאה לגמרי — זו חסימה חזקה אך לא נעילה אטומה.'
-    : 'במצב קיוסק המסך ננעל על האפליקציות שתבחר בלבד. עם אפליקציה אחת היא נפתחת ישר וחוזרת אם סוגרים אותה; עם כמה, מופיע מסך בית שמציג רק אותן. אפליקציה שתבחר תותר אוטומטית, ואם היא מושבתת במכשיר היא תופעל.';
+  var feats = [["kiosk_status", "שורת מצב (שעה, סוללה)"], ["kiosk_power", "תפריט כיבוי"], ["kiosk_home", "כפתור בית (חוזר למסך הקיוסק)"], ["kiosk_recents", "כפתור אפליקציות אחרונות (דורש כפתור בית)"], ["kiosk_notifications", "התראות (דורש כפתור בית)"]];
   $("tabbody").innerHTML =
     '<div class="card" style="background:var(--bg)"><b>' + (on ? '<span class="ok">הקיוסק פעיל</span> · ' + apps.map(labelOf).map(h).join(", ") : "הקיוסק כבוי") + '</b>' +
-    '<div class="muted">' + desc + '</div></div>' +
+    '<div class="muted">במצב קיוסק המסך ננעל על האפליקציות שתבחר בלבד. עם אפליקציה אחת היא נפתחת ישר וחוזרת אם סוגרים אותה; עם כמה, מופיע מסך בית שמציג רק אותן. אפליקציה שתבחר תותר אוטומטית, ואם היא מושבתת במכשיר היא תופעל.</div></div>' +
     "<h3>אפליקציות בקיוסק</h3>" + appPicker("kpick", apps) +
-    (feats.length ? '<h3 style="margin-top:14px">מה מותר בזמן הקיוסק</h3>' +
-      feats.map(function (f) { return '<div class="switch"><div>' + f[1] + '</div><label class="tg"><input type="checkbox" data-kf="' + f[0] + '"' + (p[f[0]] ? " checked" : "") + "><span></span></label></div>"; }).join("") : "") +
+    '<h3 style="margin-top:14px">מה מותר בזמן הקיוסק</h3>' +
+    feats.map(function (f) { return '<div class="switch"><div>' + f[1] + '</div><label class="tg"><input type="checkbox" data-kf="' + f[0] + '"' + (p[f[0]] ? " checked" : "") + "><span></span></label></div>"; }).join("") +
     '<div class="row" style="margin-top:12px"><button class="b p" id="kon">' + (on ? "עדכון הקיוסק" : "הפעלת קיוסק") + "</button>" + (on ? '<button class="b r" id="koff">כיבוי הקיוסק</button>' : "") + "</div>";
   bindPicker("kpick");
   document.querySelectorAll("[data-kf]").forEach(function (c) { c.onchange = function () { var b = {}; b[c.dataset.kf] = c.checked; savePolicy(b); }; });
@@ -1227,12 +1181,12 @@ async function refreshDevice() {
 }
 
 function tabActions() {
-  var d = S.data.device, g = S.guard;
+  var d = S.data.device;
   $("tabbody").innerHTML =
     '<div class="grid">' +
     '<button class="b" data-cmd="wake">הדלקת מסך</button>' +
     '<button class="b" data-cmd="lock" title="מכבה את המסך">כיבוי מסך (נעילה)</button>' +
-    (g ? "" : '<button class="b" data-cmd="reboot">הפעלה מחדש</button>') +
+    '<button class="b" data-cmd="reboot">הפעלה מחדש</button>' +
     '<button class="b" data-cmd="refresh">רענון רשימת אפליקציות</button>' +
     '<button class="b" data-cmd="lock_local">סגירת ניהול במכשיר</button>' +
     '<button class="b" id="msg">שליחת הודעה למסך</button>' +
@@ -1241,19 +1195,19 @@ function tabActions() {
     '<button class="b" data-cmd="ring">צלצול לאיתור (15 שניות)</button>' +
     '<button class="b r" data-cmd="stop_ring">הפסקת צלצול</button>' +
     '<button class="b" data-q="volume" data-a=\'{"mute":true}\'>השתקה</button>' +
-    (g ? "" : '<button class="b" data-cmd="wifi_on">הדלקת Wi‑Fi</button><button class="b" data-cmd="wifi_off">כיבוי Wi‑Fi</button>' +
-    '<button class="b" data-cmd="bt_on">הדלקת בלוטות\'</button><button class="b" data-cmd="bt_off">כיבוי בלוטות\'</button>') +
+    '<button class="b" data-cmd="wifi_on">הדלקת Wi‑Fi</button><button class="b" data-cmd="wifi_off">כיבוי Wi‑Fi</button>' +
+    '<button class="b" data-cmd="bt_on">הדלקת בלוטות\'</button><button class="b" data-cmd="bt_off">כיבוי בלוטות\'</button>' +
     "</div>" +
     '<div class="field"><div>עוצמת שמע: <b id="volv">60%</b></div><div class="row"><input type="range" id="vol" min="0" max="100" value="60" style="flex:1"><button class="b" id="volgo">החל</button></div></div>' +
-    (g ? "" : '<div class="field"><div>בהירות מסך: <b id="brv">70%</b></div><div class="row"><input type="range" id="br" min="1" max="100" value="70" style="flex:1"><button class="b" id="brgo">החל</button></div></div>' +
-    '<div class="field"><div>כיבוי מסך אחרי</div><div class="row"><select id="sto" style="flex:1"><option value="30">30 שניות</option><option value="60">דקה</option><option value="300">5 דקות</option><option value="600">10 דקות</option><option value="1800">30 דקות</option><option value="86400">אף פעם (יום)</option></select><button class="b" id="stogo">החל</button></div></div>') +
+    '<div class="field"><div>בהירות מסך: <b id="brv">70%</b></div><div class="row"><input type="range" id="br" min="1" max="100" value="70" style="flex:1"><button class="b" id="brgo">החל</button></div></div>' +
+    '<div class="field"><div>כיבוי מסך אחרי</div><div class="row"><select id="sto" style="flex:1"><option value="30">30 שניות</option><option value="60">דקה</option><option value="300">5 דקות</option><option value="600">10 דקות</option><option value="1800">30 דקות</option><option value="86400">אף פעם (יום)</option></select><button class="b" id="stogo">החל</button></div></div>' +
     '<div class="field"><div>הקראה בקול במכשיר</div><div class="row"><input type="text" id="saytxt" placeholder="טקסט להקראה"><button class="b" id="saygo">הקרא</button></div></div>' +
     '<div class="field"><div>פתיחת קישור במכשיר</div><div class="row"><input type="text" dir="ltr" id="urltxt" placeholder="https://"><button class="b" id="urlgo">פתח</button></div></div>' +
-    (g ? "" : '<div class="field"><div>אזור זמן</div><div class="row"><input type="text" dir="ltr" id="tz" value="Asia/Jerusalem"><button class="b" id="tzgo">החל</button></div></div>' +
+    '<div class="field"><div>אזור זמן</div><div class="row"><input type="text" dir="ltr" id="tz" value="Asia/Jerusalem"><button class="b" id="tzgo">החל</button></div></div>' +
     '<div class="field"><div>ניקוי נתונים של אפליקציה</div><div class="row"><select id="cdpkg" style="flex:1">' + userApps().map(function (a) { return '<option value="' + h(a.pkg) + '">' + h(a.label || a.pkg) + "</option>"; }).join("") + '</select><button class="b r" id="cdgo">נקה</button></div></div>' +
     '<h3 style="margin-top:18px">רשתות Wi‑Fi</h3><div class="muted">מוסיף רשת שמורה למכשיר ומתחבר אליה.</div>' +
     '<div class="row" style="margin-top:8px"><input type="text" id="wssid" placeholder="שם הרשת" style="flex:1;min-width:120px"><input type="text" id="wpass" placeholder="סיסמה" style="flex:1;min-width:120px">' +
-    '<button class="b p" id="wadd">הוספה</button><button class="b r" id="wdel">מחיקה</button></div>') +
+    '<button class="b p" id="wadd">הוספה</button><button class="b r" id="wdel">מחיקה</button></div>' +
     '<h3 style="margin-top:18px">קוד שחרור</h3><div class="muted">משחרר את המכשיר גם בלי אינטרנט: באפליקציה במכשיר ← "שחרור המכשיר עם קוד שחרור".</div>' +
     '<div style="margin:8px 0"><button class="b" id="showcode">הצג קוד</button> <span id="rc" class="code big"></span></div>' +
     '<h3 style="margin-top:18px">הסרת הניהול</h3><div class="muted">מבטל את כל החסימות ומשחרר את המכשיר, כך שאפשר להסיר את האפליקציה.</div>' +
@@ -1271,23 +1225,23 @@ function tabActions() {
   document.querySelectorAll("[data-q]").forEach(function (b) { b.onclick = function () { cmd(b.dataset.q, JSON.parse(b.dataset.a)); }; });
   $("vol").oninput = function () { $("volv").textContent = this.value + "%"; };
   $("volgo").onclick = function () { cmd("volume", { level: +$("vol").value }); };
-  if ($("br")) $("br").oninput = function () { $("brv").textContent = this.value + "%"; };
-  if ($("brgo")) $("brgo").onclick = function () { cmd("brightness", { level: +$("br").value }); };
-  if ($("stogo")) $("stogo").onclick = function () { cmd("screen_timeout", { seconds: +$("sto").value }); };
+  $("br").oninput = function () { $("brv").textContent = this.value + "%"; };
+  $("brgo").onclick = function () { cmd("brightness", { level: +$("br").value }); };
+  $("stogo").onclick = function () { cmd("screen_timeout", { seconds: +$("sto").value }); };
   $("saygo").onclick = function () { var t = $("saytxt").value.trim(); if (t) cmd("say", { text: t }); };
   $("urlgo").onclick = function () { var u = $("urltxt").value.trim(); if (!/^https?:\/\//.test(u)) return toast("קישור צריך להתחיל ב‑https://"); cmd("open_url", { url: u }); };
-  if ($("tzgo")) $("tzgo").onclick = function () { cmd("timezone", { tz: $("tz").value.trim() }); };
-  if ($("cdgo")) $("cdgo").onclick = function () { if (confirm("למחוק את כל הנתונים של " + labelOf($("cdpkg").value) + "?")) cmd("clear_data", { pkg: $("cdpkg").value }); };
+  $("tzgo").onclick = function () { cmd("timezone", { tz: $("tz").value.trim() }); };
+  $("cdgo").onclick = function () { if (confirm("למחוק את כל הנתונים של " + labelOf($("cdpkg").value) + "?")) cmd("clear_data", { pkg: $("cdpkg").value }); };
   $("msg").onclick = async function () {
     var t = prompt("מה להציג על המסך?"); if (!t) return;
     await api("/devices/" + d.id + "/command", { body: { type: "message", args: { text: t } } }); toast("נשלח");
   };
   $("showcode").onclick = function () { $("rc").textContent = d.release_code; };
-  if ($("wadd")) $("wadd").onclick = async function () {
+  $("wadd").onclick = async function () {
     var ss = $("wssid").value.trim(); if (!ss) return toast("חסר שם רשת");
     await api("/devices/" + d.id + "/command", { body: { type: "add_wifi", args: { ssid: ss, password: $("wpass").value } } }); toast("נשלח");
   };
-  if ($("wdel")) $("wdel").onclick = async function () {
+  $("wdel").onclick = async function () {
     var ss = $("wssid").value.trim(); if (!ss) return toast("חסר שם רשת");
     if (!confirm("למחוק את הרשת " + ss + "?")) return;
     await api("/devices/" + d.id + "/command", { body: { type: "remove_wifi", args: { ssid: ss } } }); toast("נשלח");

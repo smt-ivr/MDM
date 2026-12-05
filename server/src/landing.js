@@ -67,7 +67,7 @@ ${enrollBox}
 <p class="small">המערכת עובדת גם במכשירים עם סינון (נטפרי וכדומה).</p>
 </div>
 ${contact}
-<p class="small"><a href="/mdm/rootcheck.apk">הורדת אפליקציית בדיקת רוט</a> · <a href="/mdm/admin">ממשק הניהול</a></p>
+<p class="small"><a href="/mdm/admin">ממשק הניהול</a></p>
 </main>
 </body>
 </html>`;

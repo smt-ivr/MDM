@@ -24,6 +24,6 @@ public class App extends Application {
         nm.createNotificationChannel(silent);
         NotificationChannel setup = new NotificationChannel(CH_SETUP, "הפעלה", NotificationManager.IMPORTANCE_HIGH);
         nm.createNotificationChannel(setup);
-        if (Owner.isOwner(this) || "1".equals(Prefs.get(this, "guard"))) AgentService.start(this);
+        if (Owner.isOwner(this)) AgentService.start(this);
     }
 }

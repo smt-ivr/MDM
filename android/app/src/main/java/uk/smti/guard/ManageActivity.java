@@ -492,50 +492,6 @@ public class ManageActivity extends Activity {
             row.addView(sw);
             card.addView(row);
         }
-
-        // Block Settings screens (guard mode) — full offline control, same as the panel.
-        TextView sec = new TextView(this);
-        sec.setText("חסימת מסכי הגדרות");
-        sec.setTextColor(BLUE);
-        sec.setTypeface(Typeface.DEFAULT_BOLD);
-        sec.setPadding(px(4), px(16), px(4), px(6));
-        l.addView(sec);
-        LinearLayout scard = new LinearLayout(this);
-        scard.setOrientation(LinearLayout.VERTICAL);
-        scard.setBackground(round(Color.WHITE, 12));
-        scard.setPadding(px(14), px(4), px(14), px(4));
-        l.addView(scard);
-        String[][] SB = {
-                {"developer", "אפשרויות למפתחים"}, {"accessibility", "נגישות"}, {"device_admin", "מנהלי התקן"},
-                {"apps", "ניהול אפליקציות"}, {"security", "אבטחה"}, {"unknown", "התקנת APK לא מוכר"},
-                {"reset", "איפוס יצרן"}, {"accounts", "חשבונות"}, {"network", "רשת ו‑Wi‑Fi"}, {"all_settings", "כל ההגדרות"}
-        };
-        java.util.Set<String> blockedSet = new java.util.HashSet<>();
-        org.json.JSONArray bs = p.optJSONArray("blocked_settings");
-        if (bs != null) for (int i = 0; i < bs.length(); i++) blockedSet.add(bs.optString(i));
-        for (String[] sb : SB) {
-            LinearLayout row = new LinearLayout(this);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, px(8), 0, px(8));
-            TextView t = new TextView(this);
-            t.setText(sb[1]);
-            t.setTextSize(15);
-            t.setTextColor(0xFF1B1F24);
-            row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            Switch sw = new Switch(this);
-            sw.setChecked(blockedSet.contains(sb[0]));
-            sw.setOnCheckedChangeListener((btn, on) -> {
-                java.util.Set<String> cur = new java.util.HashSet<>();
-                org.json.JSONArray a = Prefs.policy(this) == null ? null : Prefs.policy(this).optJSONArray("blocked_settings");
-                if (a != null) for (int i = 0; i < a.length(); i++) cur.add(a.optString(i));
-                if (on) cur.add(sb[0]); else cur.remove(sb[0]);
-                Local.setPolicy(this, "blocked_settings", new org.json.JSONArray(cur));
-                Toast.makeText(this, on ? "נחסם" : "בוטל", Toast.LENGTH_SHORT).show();
-            });
-            row.addView(sw);
-            scard.addView(row);
-        }
-
         body.removeAllViews();
         body.addView(sv);
     }

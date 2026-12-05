@@ -31,19 +31,16 @@ public class KioskActivity extends Activity {
     protected void onResume() {
         super.onResume();
         JSONArray apps = apps();
-        // Lock-task pinning only works as Device Owner. In guard mode we are just the home launcher.
-        if (Owner.isOwner(this)) {
-            try {
-                ActivityManager am = getSystemService(ActivityManager.class);
-                if (am.getLockTaskModeState() == ActivityManager.LOCK_TASK_MODE_NONE) startLockTask();
-            } catch (Exception ignored) {
-            }
-            if (apps.length() == 0) {
-                finish();
-                return;
-            }
+        if (apps.length() == 0) {
+            finish();
+            return;
         }
-        if (apps.length() == 1 && Owner.isOwner(this)) {
+        try {
+            ActivityManager am = getSystemService(ActivityManager.class);
+            if (am.getLockTaskModeState() == ActivityManager.LOCK_TASK_MODE_NONE) startLockTask();
+        } catch (Exception ignored) {
+        }
+        if (apps.length() == 1) {
             main.postDelayed(() -> open(apps.optString(0)), 600);
             showMessage("פותח…");
         } else {
@@ -54,18 +51,7 @@ public class KioskActivity extends Activity {
     private JSONArray apps() {
         JSONObject p = Prefs.policy(this);
         JSONArray a = p == null ? null : p.optJSONArray("kiosk_apps");
-        if (a != null && a.length() > 0) return a;
-        // Guard home mode with no explicit kiosk list: show the allowed apps (everything not blocked).
-        JSONArray out = new JSONArray();
-        try {
-            java.util.Set<String> blocked = Guard.blockedSet(this, p == null ? new JSONObject() : p);
-            for (String pkg : Apps.launcherPackages(this)) {
-                if (pkg.equals(getPackageName())) continue;
-                if (!blocked.contains(pkg)) out.put(pkg);
-            }
-        } catch (Exception ignored) {
-        }
-        return out;
+        return a == null ? new JSONArray() : a;
     }
 
     private void open(String pkg) {
@@ -97,21 +83,26 @@ public class KioskActivity extends Activity {
         int cols = Math.max(3, (int) (getResources().getDisplayMetrics().widthPixels / (130 * dp)));
         g.setColumnCount(cols);
         g.setPadding((int) (16 * dp), (int) (24 * dp), (int) (16 * dp), (int) (24 * dp));
-        // Always a tile to open management, so the admin is never locked out. Switching the launcher
-        // is already blocked by the accessibility guard, so this needs no extra code here.
-        g.addView(tile(dp, pm.getApplicationIcon(getApplicationInfo()), "SMT MDM",
-                () -> {
-                    try {
-                        startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                    } catch (Exception ignored) {
-                    }
-                }));
         for (int i = 0; i < apps.length(); i++) {
             String pkg = apps.optString(i);
             try {
-                g.addView(tile(dp, pm.getApplicationIcon(pkg),
-                        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString(),
-                        () -> open(pkg)));
+                LinearLayout cell = new LinearLayout(this);
+                cell.setOrientation(LinearLayout.VERTICAL);
+                cell.setGravity(Gravity.CENTER_HORIZONTAL);
+                cell.setPadding((int) (8 * dp), (int) (12 * dp), (int) (8 * dp), (int) (12 * dp));
+                ImageView ic = new ImageView(this);
+                ic.setImageDrawable(pm.getApplicationIcon(pkg));
+                cell.addView(ic, new LinearLayout.LayoutParams((int) (64 * dp), (int) (64 * dp)));
+                TextView t = new TextView(this);
+                t.setText(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
+                t.setTextColor(Color.WHITE);
+                t.setGravity(Gravity.CENTER);
+                t.setMaxLines(2);
+                cell.addView(t);
+                cell.setOnClickListener(v -> open(pkg));
+                GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+                lp.width = (int) (120 * dp);
+                g.addView(cell, lp);
             } catch (Exception ignored) {
                 // app not installed
             }
@@ -119,28 +110,6 @@ public class KioskActivity extends Activity {
         sv.addView(g);
         setContentView(sv);
         sv.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
-    }
-
-    /** One app tile in the kiosk grid. */
-    private View tile(float dp, android.graphics.drawable.Drawable icon, String label, Runnable onClick) {
-        LinearLayout cell = new LinearLayout(this);
-        cell.setOrientation(LinearLayout.VERTICAL);
-        cell.setGravity(Gravity.CENTER_HORIZONTAL);
-        cell.setPadding((int) (8 * dp), (int) (12 * dp), (int) (8 * dp), (int) (12 * dp));
-        ImageView ic = new ImageView(this);
-        ic.setImageDrawable(icon);
-        cell.addView(ic, new LinearLayout.LayoutParams((int) (64 * dp), (int) (64 * dp)));
-        TextView t = new TextView(this);
-        t.setText(label);
-        t.setTextColor(Color.WHITE);
-        t.setGravity(Gravity.CENTER);
-        t.setMaxLines(2);
-        cell.addView(t);
-        cell.setOnClickListener(v -> onClick.run());
-        GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
-        lp.width = (int) (120 * dp);
-        cell.setLayoutParams(lp);
-        return cell;
     }
 
     @Override
