@@ -44,6 +44,13 @@ public class ContactActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // The manager can disable inquiries from the device.
+        JSONObject pol = Prefs.policy(this);
+        if (pol != null && !pol.optBoolean("allow_contact", true)) {
+            Toast.makeText(this, "האפשרות לפנות בצ'אט כבויה על ידי המנהל", Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 21) getWindow().setStatusBarColor(Ui.PRIMARY);
 
         LinearLayout root = new LinearLayout(this);

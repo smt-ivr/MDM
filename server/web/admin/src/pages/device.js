@@ -1,7 +1,7 @@
 // Single device: header + tabbed detail (overview, apps, policy, commands, location, live screen).
 import { api, siteUrl } from '../api.js';
 import { html, navigate, timeAgo, fullDate, fileSize, useState } from '../lib.js';
-import { Badge, Button, Field, FormModal, Icon, Input, Select, Spinner, ErrorBox, confirm, toast, toastError, useLoad } from '../ui.js';
+import { Badge, Button, Field, FormModal, Icon, Input, Select, Spinner, ErrorBox, Toggle, confirm, toast, toastError, useLoad } from '../ui.js';
 import { AppsTab } from './device-apps.js';
 import { PolicyTab } from './device-policy.js';
 import { NetTab } from './device-net.js';
@@ -162,7 +162,22 @@ function Overview({ d, me, reload, patchPolicy }) {
     </div>
 
     <${AdminMessage} d=${d} patchPolicy=${patchPolicy} />
+    <${ContactToggle} d=${d} patchPolicy=${patchPolicy} />
     <${ReleaseCode} d=${d} reload=${reload} />
+  </div>`;
+}
+
+function ContactToggle({ d, patchPolicy }) {
+  const on = d.policy?.allow_contact !== false;
+  const set = async (v) => {
+    try { await api.post(`/devices/${d.id}/policy`, { allow_contact: v }); patchPolicy({ allow_contact: v }); toast(v ? 'הצ׳אט מהמכשיר מופעל' : 'הצ׳אט מהמכשיר נחסם'); }
+    catch (err) { toastError(err); }
+  };
+  return html`<div class="info-card">
+    <h3><${Icon} name="chat" size=${16} /> צ׳אט תמיכה מהמכשיר</h3>
+    <${Toggle} label="אפשר למשתמש לשלוח הודעות למנהל"
+      hint="כיבוי חוסם את הצ׳אט במכשיר — הכפתור נעלם והשליחה נדחית."
+      checked=${on} onChange=${set} />
   </div>`;
 }
 

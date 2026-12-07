@@ -349,6 +349,9 @@ public class MainActivity extends Activity {
             root.addView(manage);
         }
 
+        // The manager can turn off the user's ability to open the support chat.
+        boolean canContact = pol == null || pol.optBoolean("allow_contact", true);
+
         // Secondary actions side by side, to keep the screen short.
         LinearLayout actionRow = new LinearLayout(this);
         TextView sync = Ui.button(this, "סנכרון", !Local.allowed(this));
@@ -358,17 +361,19 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams s1 = new LinearLayout.LayoutParams(0, px(52), 1);
         s1.topMargin = px(12);
-        s1.setMarginEnd(px(5));
+        s1.setMarginEnd(canContact ? px(5) : 0);
         sync.setLayoutParams(s1);
         actionRow.addView(sync);
 
-        TextView contact = Ui.button(this, "צ'אט עם המנהל", false);
-        contact.setOnClickListener(v -> startActivity(new Intent(this, ContactActivity.class)));
-        LinearLayout.LayoutParams s2 = new LinearLayout.LayoutParams(0, px(52), 1);
-        s2.topMargin = px(12);
-        s2.setMarginStart(px(5));
-        contact.setLayoutParams(s2);
-        actionRow.addView(contact);
+        if (canContact) {
+            TextView contact = Ui.button(this, "צ'אט עם המנהל", false);
+            contact.setOnClickListener(v -> startActivity(new Intent(this, ContactActivity.class)));
+            LinearLayout.LayoutParams s2 = new LinearLayout.LayoutParams(0, px(52), 1);
+            s2.topMargin = px(12);
+            s2.setMarginStart(px(5));
+            contact.setLayoutParams(s2);
+            actionRow.addView(contact);
+        }
         root.addView(actionRow);
 
         // Release with a release code, folded away.

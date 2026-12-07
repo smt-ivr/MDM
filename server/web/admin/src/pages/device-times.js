@@ -133,7 +133,6 @@ function HideSection({ p, save }) {
     <${Toggle} label="הסתרת האייקון של אפליקציית הניהול" checked=${!!p.hide_icon} onChange=${(v) => save({ hide_icon: v })} />
     ${p.hide_icon && html`<${HideCode} value=${p.open_code || ''} onSave=${(v) => save({ open_code: v })} />`}
     <${Toggle} label="הסתרת ההתראה הקבועה" checked=${!!p.hide_notice} onChange=${(v) => save({ hide_notice: v })} />
-    <${Toggle} label="אפשרות לפנות מהמכשיר (צ׳אט)" checked=${!!p.allow_contact} onChange=${(v) => save({ allow_contact: v })} />
   </section>`;
 }
 function HideCode({ value, onSave }) {

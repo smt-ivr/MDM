@@ -273,6 +273,8 @@ export default {
       const auth = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       const dev = await h.authDevice(req.headers.get("x-device-id"), auth);
       if (!dev) return json({ error: "unauthorized" }, 401);
+      // The manager can turn off inquiries from the device.
+      try { if (JSON.parse(dev.policy || "{}").allow_contact === false) return json({ error: "disabled" }, 403); } catch {}
       const b = await body(req);
       if (!b.text || String(b.text).trim().length < 2) return json({ error: "empty" }, 400);
       const added = await h.addMessage({ account_id: dev.account_id, device_id: dev.id, from_name: dev.name, from_contact: b.contact, text: b.text });
