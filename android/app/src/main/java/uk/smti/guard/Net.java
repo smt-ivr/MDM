@@ -42,6 +42,7 @@ public final class Net {
             os.write(out);
         }
         int code = con.getResponseCode();
+        noteFilter(con);
         InputStream is = code >= 400 ? con.getErrorStream() : con.getInputStream();
         String text = is == null ? "" : new String(readAll(is), StandardCharsets.UTF_8);
         con.disconnect();
@@ -56,11 +57,22 @@ public final class Net {
         con.setRequestMethod("GET");
         auth(c, con);
         int code = con.getResponseCode();
+        noteFilter(con);
         InputStream is = code >= 400 ? con.getErrorStream() : con.getInputStream();
         String text = is == null ? "" : new String(readAll(is), StandardCharsets.UTF_8);
         con.disconnect();
         if (code >= 400) throw new HttpError(code, text.length() > 200 ? text.substring(0, 200) : text);
         return new JSONObject(text);
+    }
+
+    /** Learn which kosher filter (if any) is intercepting us, from the certificate it presented. */
+    private static void noteFilter(HttpURLConnection con) {
+        try {
+            if (con instanceof javax.net.ssl.HttpsURLConnection) {
+                Filters.noteServerChain(((javax.net.ssl.HttpsURLConnection) con).getServerCertificates());
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     private static void auth(Context c, HttpURLConnection con) {

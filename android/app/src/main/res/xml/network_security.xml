@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Trust filters' CAs (Netfree / Netspark / Rimon etc.) so HTTPS to the server keeps working
-         smoothly on filtered devices, where the filter inspects HTTPS with its own certificate. -->
+    <!-- Trust kosher filters' CAs so HTTPS to the server keeps working on filtered devices,
+         where the filter inspects HTTPS with its own certificate.
+         - "user": filters whose CA the user installed on the device (Netspark/Rimon/Gvura, old Netfree).
+         - "@raw/netfree_ca": Netfree's unified X2 root CAs bundled into the app itself, so the app
+           works on a Netfree network even when no certificate is installed on the device. -->
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
             <certificates src="user" />
+            <certificates src="@raw/netfree_ca" />
         </trust-anchors>
     </base-config>
 </network-security-config>
