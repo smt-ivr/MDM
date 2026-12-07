@@ -1,42 +1,40 @@
 package uk.smti.guard;
 
-import java.security.KeyStore;
 import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
-import java.util.Enumeration;
 
 /**
- * Detects a kosher internet filter (Netfree, Netspark/Rimon, Gvura ...).
- * Two ways, so it works whether or not the filter's CA is installed on the device:
- *   1. the live server certificate chain (the filter that is actually intercepting us now), and
- *   2. the device trust store (a CA the user installed).
+ * Detects a kosher internet filter (Netfree, Netspark/Rimon, Gvura ...) that is ACTIVELY
+ * intercepting our traffic right now.
+ *
+ * We judge only by the live TLS certificate chain the server presents: a filter that is
+ * actually working replaces the server's certificate with one issued by its own CA, so its
+ * name appears in the chain. We deliberately do NOT scan the device's trust store, because
+ * many kosher phones ship with a filter vendor's root CA preinstalled even when no filtering
+ * is active — scanning it reported a filter that wasn't really there (e.g. "netspark" on a
+ * device with no active filter). Every connection updates the verdict, so it can never get
+ * stuck on a filter seen on an earlier network.
  */
 public final class Filters {
 
-    private static String cached;
-    private static long cachedAt;
-    /** Filter seen on the live TLS chain of a server connection; survives until the app restarts. */
+    /** null = not determined yet, "" = last chain was clean (no filter), else the filter name. */
     private static volatile String fromChain;
 
     private Filters() {
     }
 
-    /** Short name of the filter in use, or null. Prefers what we saw on the wire; cached for a minute. */
+    /** Short name of the filter actively intercepting us, or null. */
     public static String detect() {
-        if (fromChain != null) return fromChain;
-        if (cached != null && System.currentTimeMillis() - cachedAt < 60000) return cached.isEmpty() ? null : cached;
-        String found = scan();
-        cached = found == null ? "" : found;
-        cachedAt = System.currentTimeMillis();
-        return found;
+        return (fromChain == null || fromChain.isEmpty()) ? null : fromChain;
     }
 
     /**
-     * Called after an HTTPS call with the certificates the server presented. On a filtered network the
-     * filter swaps in its own certificate, so its name shows up here even when nothing is installed.
+     * Called after every HTTPS call with the certificates the server presented. On a filtered
+     * network the filter swaps in its own certificate, so its name shows up here; on a clean
+     * network it does not, and we clear any earlier verdict.
      */
     public static void noteServerChain(Certificate[] chain) {
-        if (chain == null) return;
+        if (chain == null || chain.length == 0) return;
         for (Certificate c : chain) {
             if (!(c instanceof X509Certificate)) continue;
             X509Certificate x = (X509Certificate) c;
@@ -47,23 +45,8 @@ public final class Filters {
                 return;
             }
         }
-    }
-
-    private static String scan() {
-        try {
-            KeyStore ks = KeyStore.getInstance("AndroidCAStore");
-            ks.load(null, null);
-            for (Enumeration<String> e = ks.aliases(); e.hasMoreElements(); ) {
-                Certificate c = ks.getCertificate(e.nextElement());
-                if (!(c instanceof X509Certificate)) continue;
-                String dn = (((X509Certificate) c).getSubjectX500Principal().getName()
-                        + " " + ((X509Certificate) c).getIssuerX500Principal().getName()).toLowerCase();
-                String f = match(dn);
-                if (f != null) return f;
-            }
-        } catch (Throwable ignored) {
-        }
-        return null;
+        // No filter CA anywhere in the live chain → our traffic is not being intercepted now.
+        fromChain = "";
     }
 
     /** Maps a certificate's subject/issuer text to a filter name, or null. */
