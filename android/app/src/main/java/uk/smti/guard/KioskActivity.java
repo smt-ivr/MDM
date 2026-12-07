@@ -46,12 +46,9 @@ public class KioskActivity extends Activity {
             if (am.getLockTaskModeState() == ActivityManager.LOCK_TASK_MODE_NONE) startLockTask();
         } catch (Exception ignored) {
         }
-        if (apps.length() == 1) {
-            main.postDelayed(() -> open(apps.optString(0)), 600);
-            showMessage("פותח…");
-        } else {
-            showGrid(apps);
-        }
+        // Always show the kiosk home (even for a single app) so the "ניהול" button is reachable
+        // and the device never gets stuck inside one app with no way back to management.
+        showGrid(apps);
     }
 
     private JSONArray apps() {
