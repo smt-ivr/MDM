@@ -85,16 +85,7 @@ public class MainActivity extends Activity {
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(px(2), px(6), px(2), px(6));
 
-        LinearLayout logoTile = new LinearLayout(this);
-        logoTile.setGravity(Gravity.CENTER);
-        logoTile.setBackground(Ui.gradient(this, Ui.PRIMARY_2, Ui.PRIMARY, 15));
-        logoTile.setElevation(px(2));
-        int lp = px(9);
-        logoTile.setPadding(lp, lp, lp, lp);
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.smt_logo);
-        logoTile.addView(logo, new LinearLayout.LayoutParams(px(32), px(32)));
-        head.addView(logoTile, new LinearLayout.LayoutParams(px(50), px(50)));
+        head.addView(Ui.logoChip(this, 50));
 
         LinearLayout ht = new LinearLayout(this);
         ht.setOrientation(LinearLayout.VERTICAL);

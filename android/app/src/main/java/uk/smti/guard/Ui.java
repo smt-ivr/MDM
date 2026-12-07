@@ -12,33 +12,46 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
  * One shared visual language for every screen: palette, type scale, cards,
- * buttons, fields and badges. Keeps the whole app looking like one product.
+ * buttons, fields and badges. The tokens here mirror the web admin panel
+ * (styles.css :root) so the app and the website read as one product:
+ * a flat royal‑blue primary, soft hairline borders and gentle radii —
+ * no heavy gradients.
  */
 final class Ui {
     private Ui() {
     }
 
-    // ---- palette ----
-    static final int BG = 0xFFEEF1F6;
-    static final int SURFACE = 0xFFFFFFFF;
-    static final int PRIMARY = 0xFF1F4E79;
-    static final int PRIMARY_2 = 0xFF2F77BD; // gradient partner / lighter
-    static final int INK = 0xFF141A21;
-    static final int MUTED = 0xFF6B7682;
-    static final int LINE = 0xFFE3E8F0;
-    static final int TONAL = 0xFFE9F0F8;   // soft blue, secondary button
-    static final int FIELD = 0xFFF4F7FB;   // input fill
-    static final int GREEN = 0xFF1E7B34;
-    static final int GREEN_BG = 0xFFE4F3E8;
-    static final int AMBER = 0xFFB26A00;
-    static final int AMBER_BG = 0xFFFBF0DD;
-    static final int RED = 0xFFC02626;
-    static final int RED_BG = 0xFFFBE6E6;
+    // ---- palette (mirrors the website design tokens) ----
+    static final int BG = 0xFFF4F6FA;          // --bg
+    static final int SURFACE = 0xFFFFFFFF;      // --surface
+    static final int SURFACE_2 = 0xFFF8F9FC;    // --surface-2
+    static final int PRIMARY = 0xFF2F5BD3;      // --primary (royal blue)
+    static final int PRIMARY_HOVER = 0xFF244BB5;// --primary-hover (pressed)
+    static final int PRIMARY_2 = 0xFF4C73DD;    // lighter partner for subtle gradients
+    static final int PRIMARY_SOFT = 0xFFE8EEFC; // --primary-soft
+    static final int INK = 0xFF1B2333;          // --text
+    static final int MUTED = 0xFF687389;        // --muted
+    static final int LINE = 0xFFE3E7EF;         // --border
+    static final int LINE_STRONG = 0xFFCFD5E1;  // --border-strong
+    static final int TONAL = PRIMARY_SOFT;      // soft blue tint (kept name)
+    static final int FIELD = 0xFFF8F9FC;        // input fill
+    static final int GREEN = 0xFF1F8A55;        // --success
+    static final int GREEN_BG = 0xFFE4F6EC;     // --success-soft
+    static final int AMBER = 0xFF9A6400;        // --warn
+    static final int AMBER_BG = 0xFFFFF4DC;     // --warn-soft
+    static final int RED = 0xFFC93A3A;          // --danger
+    static final int RED_BG = 0xFFFDECEC;       // --danger-soft
+
+    // ---- radii (dp), mirroring --radius / --radius-sm, scaled a touch for touch ----
+    static final float R_CARD = 14f;
+    static final float R_BTN = 10f;
+    static final float R_FIELD = 10f;
 
     static int px(Context c, float v) {
         return Math.round(v * c.getResources().getDisplayMetrics().density);
@@ -74,11 +87,11 @@ final class Ui {
 
     // ---- building blocks ----
 
-    /** An elevated white card with a hairline border. */
+    /** An elevated white card with a hairline border, like the website panels. */
     static LinearLayout card(Context c) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(stroked(c, SURFACE, LINE, 20));
+        l.setBackground(stroked(c, SURFACE, LINE, R_CARD));
         l.setElevation(px(c, 1.5f));
         int p = px(c, 18);
         l.setPadding(p, p, p, p);
@@ -87,6 +100,31 @@ final class Ui {
         lp.setMargins(0, px(c, 12), 0, 0);
         l.setLayoutParams(lp);
         return l;
+    }
+
+    /**
+     * A clean, integrated brand badge: the SMT logo on its own white rounded
+     * chip with a hairline border — the way an app icon is normally shown.
+     * Reads well on any background (its white fill matches the logo's), unlike
+     * dropping the logo onto a colored tile or tinting it solid white.
+     *
+     * @param size edge length of the whole chip, in dp.
+     */
+    static View logoChip(Context c, int size) {
+        LinearLayout chip = new LinearLayout(c);
+        chip.setGravity(Gravity.CENTER);
+        chip.setBackground(stroked(c, SURFACE, LINE, size * 0.26f));
+        chip.setElevation(px(c, 1.5f));
+        chip.setClipToOutline(true);
+        int pad = px(c, Math.max(4, size * 0.12f));
+        chip.setPadding(pad, pad, pad, pad);
+        ImageView logo = new ImageView(c);
+        logo.setImageResource(R.drawable.smt_logo);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        chip.addView(logo, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        chip.setLayoutParams(new LinearLayout.LayoutParams(px(c, size), px(c, size)));
+        return chip;
     }
 
     static TextView text(Context c, String s, float size, boolean bold) {
@@ -119,7 +157,7 @@ final class Ui {
         e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         e.setTextColor(INK);
         e.setHintTextColor(0xFF9AA4B0);
-        e.setBackground(stroked(c, FIELD, LINE, 14));
+        e.setBackground(stroked(c, FIELD, LINE, R_FIELD));
         int h = px(c, 14), v = px(c, 13);
         e.setPadding(h, v, h, v);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -129,7 +167,10 @@ final class Ui {
         return e;
     }
 
-    /** primary = filled gradient; otherwise a soft tonal button. */
+    /**
+     * primary = filled solid primary (like the website .btn-primary);
+     * otherwise a white button with a border (like .btn-secondary).
+     */
     static TextView button(Context c, String s, boolean primary) {
         TextView b = new TextView(c);
         b.setText(s);
@@ -139,12 +180,12 @@ final class Ui {
         b.setTextDirection(View.TEXT_DIRECTION_RTL);
         b.setClickable(true);
         b.setFocusable(true);
-        Drawable face = primary ? gradient(c, PRIMARY_2, PRIMARY, 16) : solid(c, TONAL, 16);
-        b.setBackground(ripple(c, face, 16, primary ? 0x33FFFFFF : 0x332F77BD));
+        Drawable face = primary ? solid(c, PRIMARY, R_BTN) : stroked(c, SURFACE, LINE_STRONG, R_BTN);
+        b.setBackground(ripple(c, face, R_BTN, primary ? 0x33FFFFFF : 0x332F5BD3));
         b.setTextColor(primary ? Color.WHITE : PRIMARY);
-        if (primary) b.setElevation(px(c, 2));
+        if (primary) b.setElevation(px(c, 1.5f));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, px(c, 54));
+                ViewGroup.LayoutParams.MATCH_PARENT, px(c, 52));
         lp.setMargins(0, px(c, 12), 0, 0);
         b.setLayoutParams(lp);
         return b;
