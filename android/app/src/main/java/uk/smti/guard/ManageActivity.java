@@ -32,11 +32,13 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -53,8 +55,8 @@ public class ManageActivity extends Activity {
 
     private float dp;
     private FrameLayout body;
-    private TextView tabApps, tabPolicy;
-    private View indApps, indPolicy;
+    private TextView tabApps, tabPolicy, tabKiosk;
+    private View indApps, indPolicy, indKiosk;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable idle = this::finish;
 
@@ -124,22 +126,29 @@ public class ManageActivity extends Activity {
         LinearLayout tabs = new LinearLayout(this);
         tabs.setBackgroundColor(Ui.SURFACE);
         tabs.setElevation(px(2));
-        LinearLayout tc1 = new LinearLayout(this), tc2 = new LinearLayout(this);
+        LinearLayout tc1 = new LinearLayout(this), tc2 = new LinearLayout(this), tc3 = new LinearLayout(this);
         tc1.setOrientation(LinearLayout.VERTICAL);
         tc2.setOrientation(LinearLayout.VERTICAL);
+        tc3.setOrientation(LinearLayout.VERTICAL);
         tabApps = tab("אפליקציות");
         tabPolicy = tab("הגבלות");
+        tabKiosk = tab("קיוסק");
         indApps = tabIndicator();
         indPolicy = tabIndicator();
+        indKiosk = tabIndicator();
         tc1.addView(tabApps);
         tc1.addView(indApps);
         tc2.addView(tabPolicy);
         tc2.addView(indPolicy);
+        tc3.addView(tabKiosk);
+        tc3.addView(indKiosk);
         tabs.addView(tc1, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         tabs.addView(tc2, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        tabs.addView(tc3, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         rootL.addView(tabs);
         tabApps.setOnClickListener(v -> showApps());
         tabPolicy.setOnClickListener(v -> showPolicy());
+        tabKiosk.setOnClickListener(v -> showKiosk());
 
         body = new FrameLayout(this);
         rootL.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -228,7 +237,7 @@ public class ManageActivity extends Activity {
     }
 
     private void showApps() {
-        select(true);
+        select(0);
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(14), px(14), px(14), 0);
@@ -445,7 +454,7 @@ public class ManageActivity extends Activity {
     };
 
     private void showPolicy() {
-        select(false);
+        select(1);
         JSONObject p = Prefs.policy(this);
         if (p == null) p = new JSONObject();
         ScrollView sv = new ScrollView(this);
@@ -528,6 +537,125 @@ public class ManageActivity extends Activity {
         body.addView(sv);
     }
 
+    // ---------------- kiosk ----------------
+
+    /** Kiosk feature keys shown as switches, with their defaults. */
+    private static final String[][] KIOSK_FEATURES = {
+            {"kiosk_status", "שורת סטטוס (שעה, סוללה)", "1"},
+            {"kiosk_power", "תפריט כיבוי/הפעלה מחדש", "1"},
+            {"kiosk_home", "כפתור בית", "0"},
+            {"kiosk_recents", "כפתור אפליקציות אחרונות (דורש כפתור בית)", "0"},
+            {"kiosk_notifications", "התראות (דורש כפתור בית)", "0"},
+    };
+
+    private void showKiosk() {
+        select(2);
+        JSONObject pp = Prefs.policy(this);
+        final JSONObject p = pp == null ? new JSONObject() : pp;
+        final Set<String> chosen = new HashSet<>(Owner.kioskApps(p));
+
+        ScrollView sv = new ScrollView(this);
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(14), px(4), px(14), px(24));
+        sv.addView(l);
+
+        // Intro + current state
+        l.addView(Ui.label(this, "מצב קיוסק"));
+        LinearLayout intro = Ui.card(this);
+        boolean on = !chosen.isEmpty();
+        LinearLayout stateRow = new LinearLayout(this);
+        stateRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView st = new TextView(this);
+        st.setText(on ? "קיוסק פעיל · המכשיר מוגבל לאפליקציות שנבחרו" : "קיוסק כבוי");
+        st.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        st.setTextColor(Ui.INK);
+        stateRow.addView(st, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        stateRow.addView(Ui.badge(this, on ? "פעיל" : "כבוי", on ? Ui.GREEN : Ui.MUTED, on ? Ui.GREEN_BG : 0xFFEDEFF3));
+        intro.addView(stateRow);
+        TextView hint = Ui.text(this, "בחרו אילו אפליקציות יופיעו במסך הקיוסק. אפשר תמיד להיכנס לניהול המכשיר מתוך הקיוסק (עם קוד הניהול).", 13, false);
+        hint.setTextColor(Ui.MUTED);
+        hint.setPadding(0, px(8), 0, 0);
+        intro.addView(hint);
+        l.addView(intro);
+
+        // Feature switches
+        l.addView(Ui.label(this, "אפשרויות"));
+        LinearLayout feat = Ui.card(this);
+        feat.setPadding(px(16), px(4), px(16), px(4));
+        final Map<String, Switch> switches = new HashMap<>();
+        for (String[] f : KIOSK_FEATURES) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, px(10), 0, px(10));
+            TextView t = new TextView(this);
+            t.setText(f[1]);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            t.setTextColor(Ui.INK);
+            row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            Switch sw = new Switch(this);
+            sw.setChecked(p.optBoolean(f[0], "1".equals(f[2])));
+            switches.put(f[0], sw);
+            row.addView(sw);
+            feat.addView(row);
+        }
+        l.addView(feat);
+
+        // App picker
+        l.addView(Ui.label(this, "אפליקציות בקיוסק"));
+        LinearLayout list = Ui.card(this);
+        list.setPadding(px(10), px(4), px(10), px(4));
+        List<Row> launchers = new ArrayList<>();
+        for (Row r : rows) if (r.launcher) launchers.add(r);
+        if (launchers.isEmpty()) {
+            list.addView(Ui.text(this, "עדיין טוען אפליקציות… פתחו שוב בעוד רגע.", 14, false));
+        }
+        for (Row r : launchers) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(px(6), px(8), px(6), px(8));
+            ImageView ic = new ImageView(this);
+            if (r.icon != null) ic.setImageDrawable(r.icon);
+            row.addView(ic, new LinearLayout.LayoutParams(px(36), px(36)));
+            TextView t = new TextView(this);
+            t.setText(r.label);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            t.setTextColor(Ui.INK);
+            t.setSingleLine();
+            t.setPadding(px(12), 0, px(12), 0);
+            row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            Switch sw = new Switch(this);
+            sw.setChecked(chosen.contains(r.pkg));
+            sw.setOnCheckedChangeListener((b, c) -> { if (c) chosen.add(r.pkg); else chosen.remove(r.pkg); });
+            row.addView(sw);
+            list.addView(row);
+        }
+        l.addView(list);
+
+        // Save / disable
+        TextView save = Ui.button(this, "שמירת הקיוסק", true);
+        save.setOnClickListener(v -> {
+            for (Map.Entry<String, Switch> e : switches.entrySet())
+                Local.setPolicy(this, e.getKey(), e.getValue().isChecked());
+            Local.setPolicy(this, "kiosk_apps", new JSONArray(chosen));
+            Toast.makeText(this, chosen.isEmpty() ? "הקיוסק כובה" : "הקיוסק עודכן", Toast.LENGTH_SHORT).show();
+            showKiosk();
+        });
+        l.addView(save);
+
+        TextView off = Ui.button(this, "כיבוי הקיוסק", false);
+        off.setOnClickListener(v -> {
+            chosen.clear();
+            Local.setPolicy(this, "kiosk_apps", new JSONArray());
+            Toast.makeText(this, "הקיוסק כובה", Toast.LENGTH_SHORT).show();
+            showKiosk();
+        });
+        l.addView(off);
+
+        body.removeAllViews();
+        body.addView(sv);
+    }
+
     // ---------------- views ----------------
 
     private TextView tab(String s) {
@@ -546,13 +674,16 @@ public class ManageActivity extends Activity {
         return v;
     }
 
-    private void select(boolean appsOn) {
-        tabApps.setTextColor(appsOn ? Ui.PRIMARY : Ui.MUTED);
-        tabApps.setTypeface(appsOn ? Ui.medium() : Typeface.DEFAULT);
-        indApps.setBackgroundColor(appsOn ? Ui.PRIMARY : Color.TRANSPARENT);
-        tabPolicy.setTextColor(!appsOn ? Ui.PRIMARY : Ui.MUTED);
-        tabPolicy.setTypeface(!appsOn ? Ui.medium() : Typeface.DEFAULT);
-        indPolicy.setBackgroundColor(!appsOn ? Ui.PRIMARY : Color.TRANSPARENT);
+    /** which: 0 = apps, 1 = restrictions, 2 = kiosk. */
+    private void select(int which) {
+        TextView[] tabsArr = {tabApps, tabPolicy, tabKiosk};
+        View[] indsArr = {indApps, indPolicy, indKiosk};
+        for (int i = 0; i < tabsArr.length; i++) {
+            boolean on = i == which;
+            tabsArr[i].setTextColor(on ? Ui.PRIMARY : Ui.MUTED);
+            tabsArr[i].setTypeface(on ? Ui.medium() : Typeface.DEFAULT);
+            indsArr[i].setBackgroundColor(on ? Ui.PRIMARY : Color.TRANSPARENT);
+        }
     }
 
     private void chip(TextView c, boolean on) {

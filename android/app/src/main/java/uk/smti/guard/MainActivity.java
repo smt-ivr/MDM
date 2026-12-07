@@ -230,43 +230,49 @@ public class MainActivity extends Activity {
             bg = 0xFFECEFF3;
         }
 
-        // Hero: gradient card, shield, device name, status badge.
-        LinearLayout hero = new LinearLayout(this);
-        hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setGravity(Gravity.CENTER_HORIZONTAL);
-        hero.setBackground(Ui.gradient(this, Ui.PRIMARY_2, Ui.PRIMARY, 24));
-        hero.setElevation(px(3));
-        int hp = px(24);
-        hero.setPadding(hp, px(26), hp, px(24));
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hlp.setMargins(0, px(14), 0, 0);
-        hero.setLayoutParams(hlp);
+        // Compact status card — clean, like the website device header (no giant circle).
+        LinearLayout statusCard = Ui.card(this);
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
 
-        LinearLayout ring = new LinearLayout(this);
-        ring.setGravity(Gravity.CENTER);
-        ring.setBackground(Ui.solid(this, 0x22FFFFFF, 99));
-        int rp = px(14);
-        ring.setPadding(rp, rp, rp, rp);
+        LinearLayout tile = new LinearLayout(this);
+        tile.setGravity(Gravity.CENTER);
+        tile.setBackground(Ui.solid(this, Ui.PRIMARY, 13));
+        int tp = px(10);
+        tile.setPadding(tp, tp, tp, tp);
         ImageView shield = new ImageView(this);
         shield.setImageResource(R.drawable.ic_shield);
         shield.setColorFilter(Color.WHITE);
-        ring.addView(shield, new LinearLayout.LayoutParams(px(52), px(52)));
-        hero.addView(ring);
+        tile.addView(shield, new LinearLayout.LayoutParams(px(24), px(24)));
+        top.addView(tile, new LinearLayout.LayoutParams(px(48), px(48)));
 
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(px(12), 0, px(12), 0);
         String name = Prefs.get(this, "name");
         TextView nm = new TextView(this);
         nm.setText(name == null ? Build.MODEL : name);
-        nm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
+        nm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         nm.setTypeface(Ui.medium());
-        nm.setTextColor(Color.WHITE);
-        nm.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nlp.setMargins(0, px(14), 0, px(12));
-        hero.addView(nm, nlp);
+        nm.setTextColor(Ui.INK);
+        nm.setSingleLine();
+        TextView sub = new TextView(this);
+        sub.setText(Build.MANUFACTURER + " " + Build.MODEL + " · אנדרואיד " + Build.VERSION.RELEASE);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        sub.setTextColor(Ui.MUTED);
+        sub.setSingleLine();
+        col.addView(nm);
+        col.addView(sub);
+        top.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        statusCard.addView(top);
 
-        LinearLayout badge = Ui.badge(this, label, 0xFFFFFFFF, 0x26FFFFFF);
-        hero.addView(badge);
-        root.addView(hero);
+        LinearLayout badgeRow = new LinearLayout(this);
+        LinearLayout.LayoutParams brlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        brlp.topMargin = px(14);
+        badgeRow.setLayoutParams(brlp);
+        badgeRow.addView(Ui.badge(this, label, fg, bg));
+        statusCard.addView(badgeRow);
+        root.addView(statusCard);
 
         // Details
         LinearLayout info = Ui.card(this);
@@ -343,16 +349,27 @@ public class MainActivity extends Activity {
             root.addView(manage);
         }
 
-        TextView sync = Ui.button(this, "סנכרן עכשיו", !Local.allowed(this));
+        // Secondary actions side by side, to keep the screen short.
+        LinearLayout actionRow = new LinearLayout(this);
+        TextView sync = Ui.button(this, "סנכרון", !Local.allowed(this));
         sync.setOnClickListener(v -> {
             AgentService.syncSoon(this);
             Toast.makeText(this, "מסנכרן…", Toast.LENGTH_SHORT).show();
         });
-        root.addView(sync);
+        LinearLayout.LayoutParams s1 = new LinearLayout.LayoutParams(0, px(52), 1);
+        s1.topMargin = px(12);
+        s1.setMarginEnd(px(5));
+        sync.setLayoutParams(s1);
+        actionRow.addView(sync);
 
         TextView contact = Ui.button(this, "צ'אט עם המנהל", false);
         contact.setOnClickListener(v -> startActivity(new Intent(this, ContactActivity.class)));
-        root.addView(contact);
+        LinearLayout.LayoutParams s2 = new LinearLayout.LayoutParams(0, px(52), 1);
+        s2.topMargin = px(12);
+        s2.setMarginStart(px(5));
+        contact.setLayoutParams(s2);
+        actionRow.addView(contact);
+        root.addView(actionRow);
 
         // Release with a release code, folded away.
         TextView more = new TextView(this);
