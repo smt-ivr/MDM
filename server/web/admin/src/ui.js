@@ -1,6 +1,6 @@
 // Shared UI building blocks: icons, buttons, form fields, modal, toasts, confirm dialog, data hooks.
-import { ApiError, api } from './api.js';
-import { cx, html, render, useCallback, useEffect, useRef, useState } from './lib.js';
+import { ApiError, api, siteUrl } from './api.js';
+import { cx, html, render, useCallback, useEffect, useMemo, useRef, useState } from './lib.js';
 
 // ------------------------------------------------------------------ icons (inline, 24px grid)
 const PATHS = {
@@ -307,5 +307,59 @@ export function useDebounced(value, ms = 250) {
 export function Search({ value, onInput, placeholder = 'חיפוש…', ...rest }) {
   return html`<div class="search"><${Icon} name="search" />
     <input class="input" placeholder=${placeholder} value=${value ?? ''} onInput=${(e) => onInput(e.currentTarget.value)} ...${rest} /></div>`;
+}
+
+// ------------------------------------------------------------------ app icon + picker
+/** The real launcher icon of an app (served from /icon/pkg.png), with an initial-letter fallback. */
+export function AppIcon({ pkg, label, size = 34 }) {
+  const [bad, setBad] = useState(false);
+  const s = { width: size + 'px', height: size + 'px' };
+  if (bad || !pkg) {
+    const ch = (label || pkg || '?').trim().charAt(0).toUpperCase();
+    return html`<span class="app-icon ph" style=${s}>${ch}</span>`;
+  }
+  return html`<img class="app-icon" style=${s} loading="lazy" alt=""
+    src=${siteUrl('/icon/' + encodeURIComponent(pkg) + '.png')} onError=${() => setBad(true)} />`;
+}
+
+/**
+ * A searchable list of apps with real icons and checkboxes.
+ * apps: the full app list; value: selected packages; onChange(next).
+ * allOption: show a "* = all apps with an icon" row. User apps show by default; a toggle reveals system apps.
+ */
+export function AppPick({ apps, value, onChange, allOption = false }) {
+  const [q, setQ] = useState('');
+  const [showSys, setShowSys] = useState(false);
+  const installed = useMemo(() => apps.filter((a) => a.installed), [apps]);
+  const isUser = (a) => a.launcher || !a.system || a.disabled || a.state !== 'allowed' || value.includes(a.pkg);
+  const list = useMemo(() => {
+    const nq = q.trim().toLowerCase();
+    return installed
+      .filter((a) => (showSys || isUser(a)))
+      .filter((a) => !nq || (a.label || '').toLowerCase().includes(nq) || a.pkg.toLowerCase().includes(nq))
+      .sort((a, b) => (value.includes(b.pkg) - value.includes(a.pkg)) || String(a.label || a.pkg).localeCompare(b.label || b.pkg, 'he'));
+  }, [installed, q, showSys, value]);
+  const toggle = (pkg) => onChange(value.includes(pkg) ? value.filter((x) => x !== pkg) : [...value, pkg]);
+
+  return html`<div class="apppick">
+    <div class="apppick-head">
+      <div class="search"><${Icon} name="search" />
+        <input class="input" placeholder="חיפוש אפליקציה…" value=${q} onInput=${(e) => setQ(e.currentTarget.value)} /></div>
+      <label class="syschk"><input type="checkbox" checked=${showSys} onChange=${(e) => setShowSys(e.currentTarget.checked)} /> גם מערכת</label>
+    </div>
+    <div class="apppick-list">
+      ${allOption && html`<label class="apppick-row">
+        <input type="checkbox" checked=${value.includes('*')} onChange=${() => toggle('*')} />
+        <span class="app-icon ph" style="width:28px;height:28px">★</span>
+        <b class="grow">כל האפליקציות עם אייקון</b></label>`}
+      ${list.length === 0 ? html`<div class="muted small pad">אין אפליקציות</div>` : list.map((a) => html`
+        <label class="apppick-row" key=${a.pkg}>
+          <input type="checkbox" checked=${value.includes(a.pkg)} onChange=${() => toggle(a.pkg)} />
+          <${AppIcon} pkg=${a.pkg} label=${a.label} size=${28} />
+          <span class="apppick-id"><b>${a.label || a.pkg}</b><small dir="ltr" class="muted">${a.pkg}</small></span>
+          ${a.state === 'blocked' ? html`<${Badge} tone="danger">חסומה<//>` : a.state === 'pending' ? html`<${Badge} tone="warn">ממתינה<//>` : null}
+        </label>`)}
+    </div>
+  </div>`;
 }
 

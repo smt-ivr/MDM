@@ -1,133 +1,141 @@
-// Device policy editor. Grouped sections; every change saves immediately and patches local state.
+// Full device restrictions, grouped exactly like the server's policy, plus "copy settings".
 import { api } from '../api.js';
-import { html, useMemo, useState } from '../lib.js';
-import { Button, CheckList, Field, Icon, Input, Select, Toggle, toast, toastError } from '../ui.js';
+import { html, useState } from '../lib.js';
+import { Button, Field, Icon, Input, Modal, Spinner, Toggle, confirm, toast, toastError, useLoad } from '../ui.js';
 
-export function PolicyTab({ id, policy, apps, patchPolicy }) {
-  const [saving, setSaving] = useState(false);
-  const save = async (partial) => {
-    patchPolicy(partial); // optimistic
-    setSaving(true);
-    try { await api.post(`/devices/${id}/policy`, partial); }
-    catch (err) { toastError(err); }
-    finally { setSaving(false); }
+// Mirrors the server's POLICY list: [key, label, hint, type?]. type: 'text' or (default) toggle.
+// 'danger' marks a switch that can cut the device off from the panel.
+const SECTIONS = [
+  ['אפליקציות', [
+    ['approve_new', 'אפליקציה חדשה חסומה עד שאאשר', 'כל התקנה חדשה מוסתרת ומופיעה כממתינה'],
+    ['block_unknown_sources', 'חסימת התקנת קובצי APK', ''],
+    ['block_uninstall', 'חסימת הסרת אפליקציות', ''],
+    ['block_apps_control', 'חסימת עצירה/ניקוי נתונים של אפליקציות', ''],
+  ]],
+  ['מערכת', [
+    ['remote_screen', 'צפייה ושליטה מרחוק במסך', 'מאפשר את לשונית "מסך"'],
+    ['remote_camera', 'צפייה במצלמה מרחוק', 'עובד גם במכשירים ישנים'],
+    ['remote_notice', 'התראה במכשיר בזמן צפייה', 'כבוי = צופים בלי התראה'],
+    ['agent_always', 'אפליקציית הניהול פועלת כל הזמן', 'דלוק: שינויים מיידיים. כבוי: מתעורר כל 15 דק׳ (חוסך סוללה)'],
+    ['no_lock_screen', 'בלי מסך נעילה', 'אחרי כיבוי המסך חוזר ישר לפעולה'],
+    ['block_dev', 'חסימת אפשרויות מפתחים וניפוי', 'מונע עקיפה דרך ADB'],
+    ['block_reset', 'חסימת איפוס להגדרות יצרן', ''],
+    ['block_safe_boot', 'חסימת מצב בטוח', ''],
+    ['block_add_user', 'חסימת הוספת משתמשים', ''],
+    ['block_network_reset', 'חסימת איפוס הגדרות רשת', ''],
+    ['block_date_time', 'חסימת שינוי תאריך ושעה', ''],
+    ['block_locale', 'חסימת שינוי שפה', ''],
+    ['block_status_bar', 'חסימת שורת ההתראות', 'אי אפשר למשוך את שורת ההתראות'],
+  ]],
+  ['Wi‑Fi ורשת', [
+    ['wifi_allowed', 'רק רשתות Wi‑Fi אלו מותרות', 'שמות מופרדים בפסיק. ריק = הכול (אנדרואיד 13+)', 'text'],
+    ['block_add_wifi', 'חסימת הוספת רשתות Wi‑Fi', 'אנדרואיד 13+'],
+    ['block_wifi_config', 'חסימת שינוי הגדרות Wi‑Fi', ''],
+    ['block_wifi_toggle', 'חסימת הדלקה/כיבוי Wi‑Fi', 'אנדרואיד 13+'],
+    ['wifi_off', 'כיבוי Wi‑Fi', 'זהירות: אם האינטרנט מגיע רק מ‑Wi‑Fi המכשיר יתנתק מהממשק', 'danger'],
+    ['block_tethering', 'חסימת נקודה חמה', ''],
+    ['block_mobile_config', 'חסימת הגדרות רשת סלולרית', ''],
+    ['block_airplane', 'חסימת מצב טיסה', ''],
+  ]],
+  ['חומרה', [
+    ['block_bluetooth', 'חסימת Bluetooth', 'ברכב מנתק גם את הטלפון'],
+    ['block_bt_sharing', 'חסימת שיתוף קבצים ב‑Bluetooth', ''],
+    ['block_usb_media', 'חסימת דיסק‑און‑קי וכרטיסי זיכרון', ''],
+    ['block_usb_file', 'חסימת העברת קבצים ב‑USB', ''],
+    ['block_camera', 'חסימת מצלמה', ''],
+    ['block_screenshot', 'חסימת צילומי מסך', ''],
+    ['block_volume', 'חסימת שינוי עוצמת שמע', ''],
+    ['block_brightness', 'חסימת שינוי בהירות', ''],
+    ['block_sms', 'חסימת SMS', ''],
+    ['block_calls', 'חסימת שיחות יוצאות', ''],
+  ]],
+  ['ניהול מהמכשיר עצמו', [
+    ['local_admin', 'ניהול מתוך המכשיר', 'כפתור "ניהול המכשיר" באפליקציה, מאחורי קוד'],
+    ['local_pin', 'קוד PIN לניהול במכשיר', 'ספרות בלבד, 4 עד 12', 'text'],
+  ]],
+  ['מיקום', [
+    ['track_location', 'מעקב מיקום', 'המיקום נשלח בכל תזוזה'],
+    ['block_location_config', 'חסימת כיבוי מיקום', ''],
+  ]],
+];
+
+export function PolicyTab({ id, d, apps, savePolicy }) {
+  const policy = d.policy;
+  const [copyOpen, setCopyOpen] = useState(false);
+
+  const save = async (key, value) => {
+    if (key === 'local_pin' && value && !/^[0-9]{4,12}$/.test(value)) return toast('הקוד צריך 4 עד 12 ספרות', 'error');
+    try { await savePolicy({ [key]: value }); } catch (err) { toastError(err); }
+  };
+  const onToggle = async (key, danger, on) => {
+    if (on && danger && !(await confirm({ title: 'אישור', body: 'המכשיר עלול להתנתק מהממשק. להמשיך?', danger: true, confirmLabel: 'כן' }))) return;
+    save(key, on);
   };
 
-  const appOptions = useMemo(() => apps
-    .filter((a) => a.installed && (a.launcher || !a.system))
-    .map((a) => ({ value: a.pkg, label: a.label || a.pkg, sub: a.pkg }))
-    .sort((a, b) => String(a.label).localeCompare(b.label, 'he')), [apps]);
-
-  const T = (key, label, hint) => html`<${Toggle} label=${label} hint=${hint}
-    checked=${!!policy[key]} onChange=${(v) => save({ [key]: v })} />`;
-
   return html`<div class="policy">
-    ${saving && html`<div class="save-hint"><span class="spinner" /> שומר…</div>`}
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:6px">
+      <span class="muted small grow">כל שינוי נשלח למכשיר מיד.</span>
+      <${Button} kind="secondary" small icon="copy" onClick=${() => setCopyOpen(true)}>העתקת / גיבוי הגדרות<//>
+    </div>
 
-    <${Section} icon="shield" title="רשת וסינון" desc="הגדרות חיבור, DNS וסינון אינטרנט">
-      <${Field} label="DNS פרטי (Private DNS)" hint="כתובת שרת סינון, לדוגמה dns.netfree.link">
-        <${Input} dir="ltr" value=${policy.private_dns} onInput=${(v) => save({ private_dns: v })} placeholder="ללא" /><//>
-      <div class="toggle-grid">
-        ${T('firewall', 'חומת אש פנימית', 'סינון אינטרנט לפי אפליקציה')}
-        ${T('dns_log', 'תיעוד דומיינים', 'דיווח אילו דומיינים כל אפליקציה פונה אליהם')}
-        ${T('block_add_wifi', 'חסימת הוספת רשתות Wi‑Fi')}
-        ${T('block_tethering', 'חסימת שיתוף אינטרנט (Hotspot)')}
-        ${T('block_vpn_config', 'חסימת שינוי הגדרות VPN')}
-        ${T('vpn_lockdown', 'ללא אינטרנט ללא VPN')}
-        ${T('block_mobile_config', 'חסימת שינוי הגדרות רשת סלולרית')}
-        ${T('block_airplane', 'חסימת מצב טיסה')}
-      </div>
-      <${Field} label="דומיינים חסומים לכולם" hint="דומיין בכל שורה">
-        <textarea class="input" rows="3" dir="ltr" value=${(policy.dns_block || '')}
-          onChange=${(e) => save({ dns_block: e.currentTarget.value })} placeholder="example.com" /><//>
-    <//>
+    ${SECTIONS.map(([title, fields]) => html`<${Section} key=${title} title=${title}>
+      ${fields.map(([key, label, hint, type]) => type === 'text'
+        ? html`<${TextRow} key=${key} label=${label} hint=${hint} value=${policy[key] || ''} onSave=${(v) => save(key, v)} />`
+        : html`<${Toggle} key=${key} label=${label} hint=${hint}
+            checked=${!!policy[key]} onChange=${(on) => onToggle(key, type === 'danger', on)} />`)}
+    <//>`)}
 
-    <${Section} icon="settings" title="חומרה והגבלות" desc="רכיבי המכשיר שהמשתמש רשאי להפעיל">
-      <div class="toggle-grid">
-        ${T('block_camera', 'חסימת מצלמה')}
-        ${T('block_screenshot', 'חסימת צילום מסך')}
-        ${T('block_bluetooth', 'חסימת Bluetooth')}
-        ${T('block_bt_sharing', 'חסימת שיתוף ב‑Bluetooth')}
-        ${T('block_usb_file', 'חסימת העברת קבצים ב‑USB')}
-        ${T('block_usb_media', 'חסימת התקני אחסון USB')}
-        ${T('block_volume', 'נעילת עוצמת שמע')}
-        ${T('block_brightness', 'נעילת בהירות')}
-        ${T('block_sms', 'חסימת SMS')}
-        ${T('block_calls', 'חסימת שיחות')}
-      </div>
-    <//>
-
-    <${Section} icon="pin" title="מיקום" desc="מעקב ואיתור המכשיר">
-      <div class="toggle-grid">
-        ${T('track_location', 'מעקב מיקום')}
-        ${T('block_location_config', 'חסימת כיבוי מיקום')}
-      </div>
-    <//>
-
-    <${Section} icon="eye" title="שלט רחוק" desc="צפייה ושליטה במכשיר מרחוק">
-      <div class="toggle-grid">
-        ${T('remote_screen', 'צפייה ושליטה במסך', 'דורש שירות נגישות במכשיר')}
-        ${T('remote_camera', 'צפייה במצלמה')}
-        ${T('remote_notice', 'הצגת התראה בעת צפייה')}
-      </div>
-    <//>
-
-    <${Section} icon="shield" title="הסתרה והגנה" desc="התנהגות האפליקציה במכשיר">
-      <div class="toggle-grid">
-        ${T('agent_always', 'פעולה רציפה', 'כבוי = מתעורר כל 15 דקות בלבד')}
-        ${T('hide_icon', 'הסתרת האייקון')}
-        ${T('hide_notice', 'הסתרת ההתראה הקבועה')}
-        ${T('allow_contact', 'אפשרות לפנות מהמכשיר')}
-      </div>
-      ${policy.hide_icon && html`<${Field} label="קוד פתיחה מוסתר" hint="מקישים *#*#קוד#*#* בחייגן כדי לפתוח">
-        <${Input} dir="ltr" value=${policy.open_code} onInput=${(v) => save({ open_code: v })} placeholder="לדוגמה 12345" /><//>`}
-    <//>
-
-    <${Section} icon="trash" title="הגנת אפליקציות" desc="אילו אפליקציות מוגנות מפני שינוי">
-      <${AppPicker} label="לא ניתנות להסרה" value=${policy.no_uninstall_apps || []} options=${appOptions} onChange=${(v) => save({ no_uninstall_apps: v })} />
-      <${AppPicker} label="לא ניתנות לעצירה / ניקוי" value=${policy.no_control_apps || []} options=${appOptions} onChange=${(v) => save({ no_control_apps: v })} />
-      <${AppPicker} label="מופעלות מחדש אם מושבתות" value=${policy.no_disable_apps || []} options=${appOptions} onChange=${(v) => save({ no_disable_apps: v })} />
-    <//>
-
-    <${Section} icon="grid" title="מצב קיוסק" desc="הגבלת המכשיר לאפליקציות נבחרות בלבד">
-      <${AppPicker} label="אפליקציות הקיוסק" value=${policy.kiosk_apps || []} options=${appOptions} onChange=${(v) => save({ kiosk_apps: v })} />
-      ${(policy.kiosk_apps || []).length > 0 && html`<div class="toggle-grid">
-        ${T('kiosk_home', 'כפתור בית')}
-        ${T('kiosk_recents', 'כפתור אפליקציות אחרונות')}
-        ${T('kiosk_notifications', 'מגירת התראות')}
-        ${T('kiosk_status', 'שורת מצב')}
-        ${T('kiosk_power', 'תפריט כיבוי')}
-      </div>`}
-    <//>
-
-    <${Section} icon="key" title="ניהול מקומי במכשיר" desc="מסך ניהול בתוך האפליקציה, מאחורי קוד">
-      ${T('local_admin', 'הפעלת ניהול מקומי')}
-      ${policy.local_admin && html`<${Field} label="קוד גישה (PIN)">
-        <${Input} dir="ltr" value=${policy.local_pin} onInput=${(v) => save({ local_pin: v })} placeholder="קוד מספרי" /><//>`}
-    <//>
+    ${copyOpen && html`<${CopyModal} id=${id} name=${d.name} onClose=${() => setCopyOpen(false)} />`}
   </div>`;
 }
 
-function Section({ icon, title, desc, children }) {
+function Section({ title, children }) {
   const [open, setOpen] = useState(true);
   return html`<section class=${'policy-section' + (open ? '' : ' collapsed')}>
     <button class="section-head" onClick=${() => setOpen(!open)}>
-      <span class="section-icon"><${Icon} name=${icon} size=${18} /></span>
-      <span class="section-title"><b>${title}</b><small>${desc}</small></span>
+      <span class="section-title"><b>${title}</b></span>
       <span class="section-chevron"><${Icon} name="chevron" size=${18} /></span>
     </button>
     ${open && html`<div class="section-body">${children}</div>`}
   </section>`;
 }
 
-/** A labelled multi-select of apps, collapsed to a count until opened. */
-function AppPicker({ label, value, options, onChange }) {
-  const [open, setOpen] = useState(false);
-  return html`<div class="app-picker">
-    <button class="picker-head" onClick=${() => setOpen(!open)}>
-      <span>${label}</span>
-      <span class="muted small">${value.length ? `${value.length} נבחרו` : 'ללא'}</span>
-    </button>
-    ${open && html`<${CheckList} options=${options} value=${value} onChange=${onChange} searchable empty="אין אפליקציות" />`}
-  </div>`;
+function TextRow({ label, hint, value, onSave }) {
+  const [v, setV] = useState(value);
+  return html`<${Field} label=${label} hint=${hint}>
+    <div class="row" style="gap:8px">
+      <${Input} dir="ltr" value=${v} onInput=${setV} />
+      <${Button} kind="secondary" small onClick=${() => onSave(v.trim())}>שמירה<//>
+    </div>
+  <//>`;
+}
+
+/** Copy this device's settings (and optionally its blocked apps) to other devices — a backup/clone. */
+function CopyModal({ id, name, onClose }) {
+  const { data, loading } = useLoad(() => api.get('/devices'), []);
+  const targets = (data?.devices || []).filter((x) => x.id !== id && x.status === 'active');
+  const [sel, setSel] = useState([]);
+  const [withApps, setWithApps] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  const toggle = (tid) => setSel((s) => s.includes(tid) ? s.filter((x) => x !== tid) : [...s, tid]);
+  const go = async () => {
+    if (!sel.length) return toast('לא נבחרו מכשירים', 'error');
+    setBusy(true);
+    try { const r = await api.post(`/devices/${id}/copy`, { targets: sel, withApps }); toast(`הועתק ל־${r.count} מכשירים`); onClose(); }
+    catch (err) { toastError(err); } finally { setBusy(false); }
+  };
+
+  return html`<${Modal} title="העתקת ההגדרות" onClose=${onClose}
+      footer=${html`<span class="grow" /><${Button} kind="ghost" onClick=${onClose}>ביטול<//>
+        <${Button} kind="primary" loading=${busy} onClick=${go}>העתקה<//>`}>
+    <p class="muted small">כל ההגבלות של "${name}" יועתקו — ללא השמטת פרטים — למכשירים שתסמנו.</p>
+    ${loading ? html`<${Spinner} />` : targets.length === 0 ? html`<p class="muted">אין מכשירים פעילים אחרים.</p>` : html`
+      <div class="copy-list">
+        ${targets.map((t) => html`<label class="copy-row" key=${t.id}>
+          <input type="checkbox" checked=${sel.includes(t.id)} onChange=${() => toggle(t.id)} />
+          <span>${t.name || 'מכשיר'}</span></label>`)}
+      </div>
+      <${Toggle} label="להעתיק גם אילו אפליקציות חסומות" checked=${withApps} onChange=${setWithApps} />`}
+  <//>`;
 }

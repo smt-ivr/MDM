@@ -28,12 +28,14 @@ export function CommandsTab({ id, d, commands, reload }) {
     </div>
 
     <div class="cmd-group">
-      <h3><${Icon} name="settings" size=${16} /> חיבורים</h3>
+      <h3><${Icon} name="settings" size=${16} /> חיבורים ושמע</h3>
       <div class="cmd-buttons">
         <${Button} kind="ghost" onClick=${() => run('wifi_on')}>Wi‑Fi הפעלה<//>
         <${Button} kind="ghost" onClick=${() => run('wifi_off')}>Wi‑Fi כיבוי<//>
         <${Button} kind="ghost" onClick=${() => run('bt_on')}>Bluetooth הפעלה<//>
         <${Button} kind="ghost" onClick=${() => run('bt_off')}>Bluetooth כיבוי<//>
+        <${Button} kind="ghost" onClick=${() => run('volume', { mute: true }, 'הושתק')}>השתקה<//>
+        <${Button} kind="ghost" onClick=${() => run('lock_local', null, 'ניהול מקומי נסגר')}>סגירת ניהול במכשיר<//>
       </div>
     </div>
 
@@ -41,6 +43,7 @@ export function CommandsTab({ id, d, commands, reload }) {
     <${ValueCommands} run=${run} />
     <${TextCommands} run=${run} />
     <${InstallFromLibrary} run=${run} />
+    <${RemoveManagement} id=${id} d=${d} run=${run} />
 
     <div class="cmd-group">
       <h3><${Icon} name="history" size=${16} /> היסטוריית פקודות</h3>
@@ -86,6 +89,15 @@ function ValueCommands({ run }) {
     <div class="slider-row"><label>כיבוי מסך</label>
       <input type="range" min="15" max="600" step="15" value=${to} onInput=${(e) => setTo(+e.currentTarget.value)} />
       <b>${to} שנ׳</b><${Button} small kind="ghost" onClick=${() => run('screen_timeout', { seconds: to })}>החל<//></div>
+    <${TimezoneRow} run=${run} />
+  </div>`;
+}
+
+function TimezoneRow({ run }) {
+  const [tz, setTz] = useState('Asia/Jerusalem');
+  return html`<div class="cmd-form" style="margin-top:10px">
+    <${Input} dir="ltr" placeholder="אזור זמן, למשל Asia/Jerusalem" value=${tz} onInput=${setTz} />
+    <${Button} small kind="ghost" onClick=${() => tz.trim() && run('timezone', { tz: tz.trim() })}>החלת אזור זמן<//>
   </div>`;
 }
 
@@ -107,6 +119,7 @@ function InstallFromLibrary({ run }) {
 function TextCommands({ run }) {
   const [say, setSay] = useState('');
   const [url, setUrl] = useState('');
+  const [msg, setMsg] = useState('');
   const openUrl = () => {
     const u = url.trim();
     if (!/^https?:\/\//.test(u)) return toast('קישור צריך להתחיל ב‑https://', 'error');
@@ -122,5 +135,24 @@ function TextCommands({ run }) {
       <${Input} placeholder="https://…" dir="ltr" value=${url} onInput=${setUrl} />
       <${Button} kind="primary" small disabled=${!url.trim()} onClick=${openUrl}>פתיחת קישור<//>
     </div>
+    <div class="cmd-form">
+      <${Input} placeholder="הודעה שתוצג על מסך המכשיר" value=${msg} onInput=${setMsg} />
+      <${Button} kind="primary" small disabled=${!msg.trim()} onClick=${() => { run('message', { text: msg.trim() }, 'נשלח'); setMsg(''); }}>הצגה על המסך<//>
+    </div>
+  </div>`;
+}
+
+function RemoveManagement({ id, d, run }) {
+  const release = async () => {
+    if (!(await confirm({ title: 'שחרור המכשיר', body: 'כל החסימות יוסרו והמכשיר ישוחרר כך שאפשר להסיר את האפליקציה. להמשיך?', danger: true, confirmLabel: 'שחרור' }))) return;
+    run('release', null, 'פקודת שחרור נשלחה');
+  };
+  return html`<div class="cmd-group danger-group">
+    <h3><${Icon} name="logout" size=${16} /> הסרת הניהול</h3>
+    <p class="muted small">שחרור מבטל את כל החסימות ומאפשר להסיר את האפליקציה מהמכשיר.</p>
+    <div class="cmd-buttons">
+      <${Button} kind="danger" icon="logout" onClick=${release}>שחרור המכשיר מרחוק<//>
+    </div>
+    ${d.release_code_val && html`<p class="muted small">קוד שחרור ידני (ללא אינטרנט): <code dir="ltr">${d.release_code_val}</code></p>`}
   </div>`;
 }

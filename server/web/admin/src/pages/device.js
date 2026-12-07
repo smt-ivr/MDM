@@ -4,6 +4,9 @@ import { html, navigate, timeAgo, fullDate, fileSize, useState } from '../lib.js
 import { Badge, Button, Field, FormModal, Icon, Input, Select, Spinner, ErrorBox, confirm, toast, toastError, useLoad } from '../ui.js';
 import { AppsTab } from './device-apps.js';
 import { PolicyTab } from './device-policy.js';
+import { NetTab } from './device-net.js';
+import { KioskTab } from './device-kiosk.js';
+import { TimesTab } from './device-times.js';
 import { CommandsTab } from './device-commands.js';
 import { LocationTab } from './device-location.js';
 import { ScreenTab } from './device-screen.js';
@@ -18,11 +21,23 @@ export function DevicePage({ me, id }) {
   if (error) return html`<div class="page"><${BackBar} /><${ErrorBox} error=${error} onRetry=${reload} /></div>`;
   const d = data.device;
   const patchPolicy = (p) => setData((s) => ({ ...s, device: { ...s.device, policy: { ...s.device.policy, ...p } } }));
+  // Central policy save: posts the patch, then stores the authoritative policy the server returns
+  // (important for list-folding patches like per-app protection).
+  const savePolicy = async (partial) => {
+    const r = await api.post(`/devices/${id}/policy`, partial);
+    if (r && r.policy) setData((s) => ({ ...s, device: { ...s.device, policy: r.policy } }));
+    else patchPolicy(partial);
+    toast(d.live ? 'נשמר ונשלח למכשיר' : 'נשמר · יגיע בהתחברות');
+    return r?.policy;
+  };
 
   const TABS = [
     ['overview', 'סקירה', 'home'],
     ['apps', 'אפליקציות', 'grid'],
-    ['policy', 'מדיניות', 'settings'],
+    ['net', 'אינטרנט', 'shield'],
+    ['kiosk', 'קיוסק', 'home'],
+    ['times', 'זמנים וקודים', 'clock'],
+    ['policy', 'הגבלות', 'settings'],
     ['commands', 'פקודות', 'play'],
     ['location', 'מיקום', 'pin'],
     ['screen', 'מסך חי', 'eye'],
@@ -39,8 +54,11 @@ export function DevicePage({ me, id }) {
 
     <div class="tab-body">
       ${tab === 'overview' && html`<${Overview} d=${d} me=${me} reload=${reload} patchPolicy=${patchPolicy} />`}
-      ${tab === 'apps' && html`<${AppsTab} id=${id} apps=${data.apps} policy=${d.policy} live=${d.live} reload=${reload} />`}
-      ${tab === 'policy' && html`<${PolicyTab} id=${id} policy=${d.policy} apps=${data.apps} patchPolicy=${patchPolicy} />`}
+      ${tab === 'apps' && html`<${AppsTab} id=${id} d=${d} apps=${data.apps} savePolicy=${savePolicy} reload=${reload} />`}
+      ${tab === 'net' && html`<${NetTab} id=${id} d=${d} apps=${data.apps} savePolicy=${savePolicy} />`}
+      ${tab === 'kiosk' && html`<${KioskTab} d=${d} apps=${data.apps} savePolicy=${savePolicy} />`}
+      ${tab === 'times' && html`<${TimesTab} d=${d} apps=${data.apps} savePolicy=${savePolicy} />`}
+      ${tab === 'policy' && html`<${PolicyTab} id=${id} d=${d} apps=${data.apps} savePolicy=${savePolicy} />`}
       ${tab === 'commands' && html`<${CommandsTab} id=${id} d=${d} commands=${data.commands} reload=${reload} />`}
       ${tab === 'location' && html`<${LocationTab} id=${id} d=${d} track=${data.track} reload=${reload} />`}
       ${tab === 'screen' && html`<${ScreenTab} id=${id} d=${d} />`}
