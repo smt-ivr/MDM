@@ -175,6 +175,31 @@ async function serveApk(env, key, filename) {
   });
 }
 
+// Content types for the admin SPA's static files (stored in R2 under admin/).
+const ASSET_TYPES = {
+  html: "text/html; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  mjs: "text/javascript; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  json: "application/json; charset=utf-8",
+  svg: "image/svg+xml",
+  png: "image/png",
+  ico: "image/x-icon",
+  woff2: "font/woff2",
+  map: "application/json",
+};
+
+async function serveAsset(env, key) {
+  const obj = await env.FILES.get(key);
+  if (!obj) return new Response("Not found", { status: 404 });
+  const ext = key.slice(key.lastIndexOf(".") + 1).toLowerCase();
+  const type = ASSET_TYPES[ext] || "application/octet-stream";
+  // The HTML shell must stay fresh (it points at the module graph); hashed-free
+  // JS/CSS gets a short cache. All are safe to revalidate.
+  const cache = ext === "html" ? "no-cache" : "public, max-age=300";
+  return new Response(obj.body, { headers: { "content-type": type, "cache-control": cache } });
+}
+
 async function body(req) {
   try {
     return await req.json();
@@ -201,7 +226,15 @@ export default {
       const acc = code ? await h.accountByEnroll(code) : null;
       return html(landingPage(rel, cfg, acc ? acc.enroll_code : null));
     }
-    if (path === "/admin" && method === "GET") return html(adminHtml);
+    // The admin panel: the new SPA (static files in R2 under admin/). A bare /admin
+    // redirects to /admin/ so the SPA's relative asset URLs resolve correctly.
+    if (path === "/admin" && method === "GET") return Response.redirect(url.origin + BASE + "/admin/", 302);
+    if (path === "/admin-legacy" && method === "GET") return html(adminHtml);
+    if (path.startsWith("/admin/") && method === "GET") {
+      let key = "admin/" + path.slice("/admin/".length);
+      if (key.endsWith("/")) key += "index.html";
+      return serveAsset(env, key);
+    }
     if (path === "/app.apk" && method === "GET") {
       const rel = await h.latestRelease();
       if (!rel) return new Response("עדיין אין גרסה של האפליקציה", { status: 404 });

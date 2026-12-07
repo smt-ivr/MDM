@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>ניהול מכשירים · SMT MDM</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f4e79'/%3E%3Cpath d='M16 4l10 4v7c0 6-5 10-10 11C11 29 6 25 6 19V8z' fill='white'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://accounts.google.com">
+  <link rel="stylesheet" href="styles.css">
+  <script type="importmap">
+    { "imports": {
+        "preact": "./vendor/preact.js",
+        "preact/hooks": "./vendor/preact-hooks.js",
+        "htm": "./vendor/htm.js"
+    } }
+  </script>
+  <script src="config.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async></script>
+</head>
+<body>
+  <div id="app"><div class="boot">טוען…</div></div>
+  <script>
+    // If the app fails to start, show why instead of an endless "loading".
+    (function () {
+      function show(msg) {
+        var el = document.getElementById('app');
+        if (el && el.querySelector('.boot')) el.innerHTML = '<div class="boot" style="flex-direction:column;gap:8px;text-align:center;padding:16px"><b>שגיאה בטעינת הפאנל</b><code dir="ltr" style="white-space:pre-wrap">' + String(msg).replace(/</g, '&lt;') + '</code></div>';
+      }
+      window.addEventListener('error', function (e) { show((e.message || 'error') + (e.filename ? ' @ ' + e.filename + ':' + e.lineno : '') || (e.target && e.target.src)); }, true);
+      window.addEventListener('unhandledrejection', function (e) { show(e.reason && e.reason.message || e.reason); });
+      setTimeout(function () { show('הטעינה לוקחת יותר מדי זמן. ייתכן שהדפדפן ישן מדי (נדרש Chrome/Safari עדכני)'); }, 12000);
+    })();
+  </script>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
