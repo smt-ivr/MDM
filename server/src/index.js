@@ -536,6 +536,27 @@ export default {
         }
       }
 
+      // ----- templates (reusable device-setting presets) -----
+      if (p === "/templates" && method === "GET") return json(await h.listTemplates(acct));
+      if (p === "/templates" && method === "POST") {
+        const b = await body(req);
+        if (b.from_device) return json(await h.createTemplateFromDevice(acct, b.from_device, b.name));
+        return json({ error: "bad request" }, 400);
+      }
+      m = p.match(/^\/templates\/([0-9a-f]{8,16})(?:\/([a-z_]+))?$/);
+      if (m) {
+        const tid = m[1];
+        const action = m[2] || "";
+        if (method === "DELETE") return json(await h.deleteTemplate(acct, tid));
+        if (method === "POST") {
+          const b = await body(req);
+          if (action === "apply") return json(await h.applyTemplate(acct, tid, b.device));
+          if (action === "rename") return json(await h.renameTemplate(acct, tid, b.name));
+          if (action === "update_from") return json(await h.updateTemplateFromDevice(acct, tid, b.device));
+          if (action === "default") return json(await h.setDefaultTemplate(acct, b.on ? tid : null));
+        }
+      }
+
       // ----- accounts (agents) — super admin only -----
       if (p === "/accounts" && method === "GET") {
         if (!isSuper) return json({ error: "forbidden" }, 403);

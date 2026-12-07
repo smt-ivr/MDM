@@ -1,7 +1,7 @@
 // Full device restrictions, grouped exactly like the server's policy, plus "copy settings".
 import { api } from '../api.js';
 import { html, useState } from '../lib.js';
-import { Button, Field, Icon, Input, Modal, Spinner, Toggle, confirm, toast, toastError, useLoad } from '../ui.js';
+import { Button, Field, Icon, Input, Modal, Select, Spinner, Toggle, confirm, toast, toastError, useLoad } from '../ui.js';
 
 // Mirrors the server's POLICY list: [key, label, hint, type?]. type: 'text' or (default) toggle.
 // 'danger' marks a switch that can cut the device off from the panel.
@@ -59,9 +59,11 @@ const SECTIONS = [
   ]],
 ];
 
-export function PolicyTab({ id, d, apps, savePolicy }) {
+export function PolicyTab({ id, d, apps, savePolicy, reload }) {
   const policy = d.policy;
   const [copyOpen, setCopyOpen] = useState(false);
+  const [saveTpl, setSaveTpl] = useState(false);
+  const [applyTpl, setApplyTpl] = useState(false);
 
   const save = async (key, value) => {
     if (key === 'local_pin' && value && !/^[0-9]{4,12}$/.test(value)) return toast('הקוד צריך 4 עד 12 ספרות', 'error');
@@ -75,7 +77,9 @@ export function PolicyTab({ id, d, apps, savePolicy }) {
   return html`<div class="policy">
     <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:6px">
       <span class="muted small grow">כל שינוי נשלח למכשיר מיד.</span>
-      <${Button} kind="secondary" small icon="copy" onClick=${() => setCopyOpen(true)}>העתקת / גיבוי הגדרות<//>
+      <${Button} kind="secondary" small icon="copy" onClick=${() => setApplyTpl(true)}>החלת תבנית<//>
+      <${Button} kind="secondary" small icon="plus" onClick=${() => setSaveTpl(true)}>שמירה כתבנית<//>
+      <${Button} kind="secondary" small icon="copy" onClick=${() => setCopyOpen(true)}>העתקה למכשיר<//>
     </div>
 
     ${SECTIONS.map(([title, fields]) => html`<${Section} key=${title} title=${title}>
@@ -86,7 +90,55 @@ export function PolicyTab({ id, d, apps, savePolicy }) {
     <//>`)}
 
     ${copyOpen && html`<${CopyModal} id=${id} name=${d.name} onClose=${() => setCopyOpen(false)} />`}
+    ${saveTpl && html`<${SaveTemplateModal} id=${id} name=${d.name} onClose=${() => setSaveTpl(false)} />`}
+    ${applyTpl && html`<${ApplyTemplateModal} id=${id} onClose=${() => setApplyTpl(false)} onApplied=${() => reload && reload()} />`}
   </div>`;
+}
+
+/** Save this device's current restrictions as a new named template. */
+function SaveTemplateModal({ id, name, onClose }) {
+  const [tplName, setTplName] = useState(name ? `כמו ${name}` : '');
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setBusy(true);
+    try { await api.post('/templates', { from_device: id, name: tplName.trim() }); toast('נשמרה תבנית · זמינה בלשונית "תבניות"'); onClose(); }
+    catch (err) { toastError(err); } finally { setBusy(false); }
+  };
+  return html`<${Modal} title="שמירת ההגדרות כתבנית" onClose=${onClose}>
+    <p class="muted small">כל ההגבלות של המכשיר יישמרו כתבנית שאפשר להחיל על מכשירים אחרים.</p>
+    <${Field} label="שם התבנית"><${Input} value=${tplName} onInput=${setTplName} placeholder="לדוגמה: מכשיר בסיסי" /><//>
+    <div class="row-end" style="margin-top:14px;gap:8px">
+      <${Button} kind="ghost" onClick=${onClose}>ביטול<//>
+      <${Button} kind="primary" loading=${busy} onClick=${submit}>שמירה<//>
+    </div>
+  <//>`;
+}
+
+/** Apply an existing template's restrictions to this device. */
+function ApplyTemplateModal({ id, onClose, onApplied }) {
+  const { data, loading } = useLoad(() => api.get('/templates'), []);
+  const [tid, setTid] = useState('');
+  const [busy, setBusy] = useState(false);
+  const templates = data?.templates || [];
+  const submit = async () => {
+    if (!tid) return toast('בחרו תבנית', 'error');
+    setBusy(true);
+    try { await api.post(`/templates/${tid}/apply`, { device: id }); toast('התבנית הוחלה ונשלחה למכשיר'); onApplied && onApplied(); onClose(); }
+    catch (err) { toastError(err); } finally { setBusy(false); }
+  };
+  return html`<${Modal} title="החלת תבנית על המכשיר" onClose=${onClose}>
+    <p class="muted small">ההגבלות של התבנית יחליפו את ההגדרות הנוכחיות של המכשיר.</p>
+    ${loading ? html`<${Spinner} />` : templates.length === 0
+      ? html`<p class="muted small">אין תבניות עדיין. אפשר ליצור תבנית בלחצן "שמירה כתבנית".</p>`
+      : html`<${Field} label="תבנית">
+          <${Select} value=${tid} options=${templates.map((t) => ({ value: t.id, label: `${t.name} · ${t.keys} הגדרות` }))}
+            onChange=${(v) => setTid(v == null ? '' : String(v))} placeholder="בחרו תבנית…" />
+        <//>`}
+    <div class="row-end" style="margin-top:14px;gap:8px">
+      <${Button} kind="ghost" onClick=${onClose}>ביטול<//>
+      <${Button} kind="primary" loading=${busy} disabled=${!tid} onClick=${submit}>החלה<//>
+    </div>
+  <//>`;
 }
 
 function Section({ title, children }) {

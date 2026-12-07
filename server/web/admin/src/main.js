@@ -10,6 +10,7 @@ import { AgentsPage } from './pages/agents.js';
 import { SettingsPage } from './pages/settings.js';
 import { UpdatesPage } from './pages/updates.js';
 import { LibraryPage } from './pages/library.js';
+import { TemplatesPage } from './pages/templates.js';
 import { MyPasswordModal } from './pages/account.js';
 
 // ---------------------------------------------------------------- routing
@@ -34,6 +35,7 @@ const GROUP = { device: 'devices' };
 
 const NAV = [
   { name: 'devices', label: 'מכשירים', icon: 'shield' },
+  { name: 'templates', label: 'תבניות', icon: 'copy' },
   { name: 'chat', label: 'צ׳אט תמיכה', icon: 'chat' },
   { name: 'updates', label: 'עדכונים', icon: 'download' },
   { name: 'library', label: 'התקנות', icon: 'inbox' },
@@ -108,6 +110,7 @@ function Page({ me, route, onUnread }) {
     case 'chat': return html`<${ChatPage} me=${me} id=${route.param} onUnread=${onUnread} />`;
     case 'updates': return html`<${UpdatesPage} me=${me} />`;
     case 'library': return html`<${LibraryPage} me=${me} />`;
+    case 'templates': return html`<${TemplatesPage} me=${me} />`;
     case 'agents': return me.is_super ? html`<${AgentsPage} me=${me} />` : html`<${DevicesPage} me=${me} />`;
     case 'settings': return me.is_super ? html`<${SettingsPage} me=${me} />` : html`<${DevicesPage} me=${me} />`;
     default: return html`<${DevicesPage} me=${me} />`;

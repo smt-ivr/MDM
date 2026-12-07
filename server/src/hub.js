@@ -274,6 +274,10 @@ export class Hub extends DurableObject {
         seen_device INTEGER DEFAULT 0, seen_admin INTEGER DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS chat_dev ON chat(device_id, id);
+      CREATE TABLE IF NOT EXISTS templates (
+        id TEXT PRIMARY KEY, account_id TEXT, name TEXT,
+        policy TEXT NOT NULL, created_at INTEGER NOT NULL
+      );
     `);
     // Seed the chat thread from older one-off messages, once.
     if (!this.one("SELECT value FROM settings WHERE key='mig_chat_seed'")) {
@@ -535,6 +539,96 @@ export class Hub extends DurableObject {
 
   clearTemplate(accountId) {
     this.sql.exec("UPDATE accounts SET policy_template=NULL WHERE id=?", accountId);
+    return { ok: true };
+  }
+
+  // ---------- named templates: reusable device‑setting presets ----------
+
+  /** A template is visible to its owner and to any super admin. */
+  templateVisible(acct, row) {
+    return !!row && (acct.role === "super" || row.account_id === acct.id);
+  }
+
+  listTemplates(acct) {
+    const rows = acct.role === "super"
+      ? this.all("SELECT * FROM templates ORDER BY created_at DESC")
+      : this.all("SELECT * FROM templates WHERE account_id=? ORDER BY created_at DESC", acct.id);
+    const def = this.setting("default_template");
+    return {
+      default_id: def || null,
+      templates: rows.map((r) => {
+        let n = 0;
+        try { n = Object.keys(JSON.parse(r.policy)).length; } catch {}
+        return {
+          id: r.id, name: r.name, created_at: r.created_at, account_id: r.account_id,
+          owner: (this.account(r.account_id) || {}).name || null,
+          keys: n, is_default: r.id === def,
+        };
+      }),
+    };
+  }
+
+  insertTemplate(acct, name, policyObj) {
+    const id = randomHex(8);
+    this.sql.exec("INSERT INTO templates(id,account_id,name,policy,created_at) VALUES(?,?,?,?,?)",
+      id, acct.id, (clip(name, 80) || "").trim() || "תבנית", JSON.stringify(policyObj), Date.now());
+    return { ok: true, id };
+  }
+
+  /** Saves a device's current restrictions as a new named template. */
+  createTemplateFromDevice(acct, deviceId, name) {
+    if (!this.owns(deviceId, acct)) return { error: "המכשיר לא נמצא" };
+    const d = this.one("SELECT policy FROM devices WHERE id=?", deviceId);
+    if (!d) return { error: "not found" };
+    return this.insertTemplate(acct, name, this.cleanTemplate(JSON.parse(d.policy)));
+  }
+
+  /** Refreshes an existing template from a device's current restrictions. */
+  updateTemplateFromDevice(acct, id, deviceId) {
+    const r = this.one("SELECT * FROM templates WHERE id=?", id);
+    if (!this.templateVisible(acct, r)) return { error: "התבנית לא נמצאה" };
+    if (!this.owns(deviceId, acct)) return { error: "המכשיר לא נמצא" };
+    const d = this.one("SELECT policy FROM devices WHERE id=?", deviceId);
+    if (!d) return { error: "not found" };
+    this.sql.exec("UPDATE templates SET policy=? WHERE id=?",
+      JSON.stringify(this.cleanTemplate(JSON.parse(d.policy))), id);
+    return { ok: true };
+  }
+
+  renameTemplate(acct, id, name) {
+    const r = this.one("SELECT * FROM templates WHERE id=?", id);
+    if (!this.templateVisible(acct, r)) return { error: "התבנית לא נמצאה" };
+    this.sql.exec("UPDATE templates SET name=? WHERE id=?", (clip(name, 80) || "").trim() || r.name, id);
+    return { ok: true };
+  }
+
+  deleteTemplate(acct, id) {
+    const r = this.one("SELECT * FROM templates WHERE id=?", id);
+    if (!this.templateVisible(acct, r)) return { error: "התבנית לא נמצאה" };
+    this.sql.exec("DELETE FROM templates WHERE id=?", id);
+    if (this.setting("default_template") === id) this.sql.exec("DELETE FROM settings WHERE key='default_template'");
+    return { ok: true };
+  }
+
+  /** Applies a template's restrictions to a device and pushes them. */
+  applyTemplate(acct, id, deviceId) {
+    const r = this.one("SELECT * FROM templates WHERE id=?", id);
+    if (!this.templateVisible(acct, r)) return { error: "התבנית לא נמצאה" };
+    if (!this.owns(deviceId, acct)) return { error: "המכשיר לא נמצא" };
+    let t = {};
+    try { t = JSON.parse(r.policy); } catch {}
+    return this.setPolicy(deviceId, t);
+  }
+
+  /** Marks (or clears) the template every brand‑new device starts from. Super only. */
+  setDefaultTemplate(acct, id) {
+    if (acct.role !== "super") return { error: "forbidden" };
+    if (id) {
+      if (!this.one("SELECT id FROM templates WHERE id=?", id)) return { error: "התבנית לא נמצאה" };
+      this.setSetting("default_template", id);
+    } else {
+      this.sql.exec("DELETE FROM settings WHERE key='default_template'");
+    }
     return { ok: true };
   }
 
@@ -871,6 +965,13 @@ export class Hub extends DurableObject {
       let startPolicy = { ...DEFAULT_POLICY };
       if (enroll && enroll.policy_template) {
         try { startPolicy = { ...DEFAULT_POLICY, ...JSON.parse(enroll.policy_template) }; } catch {}
+      } else {
+        // No agent template: fall back to the global default template, if one is set.
+        const def = this.setting("default_template");
+        if (def) {
+          const r = this.one("SELECT policy FROM templates WHERE id=?", def);
+          if (r) { try { startPolicy = { ...DEFAULT_POLICY, ...JSON.parse(r.policy) }; } catch {} }
+        }
       }
       this.sql.exec(
         `INSERT INTO devices(id, token_hash, name, model, manufacturer, android, sdk, version_code, version_name, status, policy,

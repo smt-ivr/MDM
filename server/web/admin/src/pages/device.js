@@ -58,7 +58,7 @@ export function DevicePage({ me, id }) {
       ${tab === 'net' && html`<${NetTab} id=${id} d=${d} apps=${data.apps} savePolicy=${savePolicy} />`}
       ${tab === 'kiosk' && html`<${KioskTab} d=${d} apps=${data.apps} savePolicy=${savePolicy} />`}
       ${tab === 'times' && html`<${TimesTab} d=${d} apps=${data.apps} savePolicy=${savePolicy} />`}
-      ${tab === 'policy' && html`<${PolicyTab} id=${id} d=${d} apps=${data.apps} savePolicy=${savePolicy} />`}
+      ${tab === 'policy' && html`<${PolicyTab} id=${id} d=${d} apps=${data.apps} savePolicy=${savePolicy} reload=${reload} />`}
       ${tab === 'commands' && html`<${CommandsTab} id=${id} d=${d} commands=${data.commands} reload=${reload} />`}
       ${tab === 'location' && html`<${LocationTab} id=${id} d=${d} track=${data.track} reload=${reload} />`}
       ${tab === 'screen' && html`<${ScreenTab} id=${id} d=${d} />`}
