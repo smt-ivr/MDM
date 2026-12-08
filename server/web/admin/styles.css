@@ -1018,3 +1018,9 @@ kbd { font: 12px/1 var(--font); padding: 3px 6px; border-radius: 5px; border: 1p
 .tpl-name { display: flex; align-items: center; gap: 8px; }
 .tpl-name b { font-size: 15px; }
 .tpl-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+/* APN status block (device commands) */
+.apn-status { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; margin: 8px 0; }
+.apn-status-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.apn-list { display: flex; flex-direction: column; gap: 4px; }
+.apn-row { display: flex; align-items: baseline; gap: 6px; }

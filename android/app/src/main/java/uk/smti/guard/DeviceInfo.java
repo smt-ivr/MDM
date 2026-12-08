@@ -80,6 +80,8 @@ public final class DeviceInfo {
             o.put("remote", RemoteAccess.enabled(c));
             o.put("cam", c.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED);
             Usage.fill(c, o);
+            org.json.JSONObject apn = Apn.status(c);
+            if (apn != null) o.put("apn", apn);
             java.util.Set<String> d = DialCodeReceiver.blocked(c);
             if (!d.isEmpty()) o.put("dialBlocked", new org.json.JSONArray(d));
         } catch (Exception ignored) {

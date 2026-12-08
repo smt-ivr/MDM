@@ -61,6 +61,38 @@ public final class Apn {
         }
     }
 
+    /**
+     * Reports the current override‑APN state so the panel can show whether an APN is configured
+     * through the MDM and which one. Returns null when unsupported or nothing is set.
+     */
+    public static org.json.JSONObject status(Context c) {
+        if (Build.VERSION.SDK_INT < 28) return null;
+        try {
+            DevicePolicyManager dpm = c.getSystemService(DevicePolicyManager.class);
+            ComponentName admin = AdminReceiver.component(c);
+            List<ApnSetting> list = dpm.getOverrideApns(admin);
+            boolean enabled = false;
+            try {
+                enabled = dpm.isOverrideApnEnabled(admin);
+            } catch (Exception ignored) {
+            }
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("enabled", enabled);
+            org.json.JSONArray arr = new org.json.JSONArray();
+            for (ApnSetting a : list) {
+                org.json.JSONObject one = new org.json.JSONObject();
+                one.put("name", a.getEntryName());
+                one.put("apn", a.getApnName());
+                arr.put(one);
+            }
+            o.put("list", arr);
+            if ((list == null || list.isEmpty()) && !enabled) return null;
+            return o;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** Removes override APNs we added and turns override APNs off. */
     public static String clear(Context c) {
         if (Build.VERSION.SDK_INT < 28) return "נדרש אנדרואיד 9 ומעלה";

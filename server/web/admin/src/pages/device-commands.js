@@ -1,7 +1,7 @@
 // Remote commands for a device + a log of recent commands and their results.
 import { api } from '../api.js';
 import { html, timeAgo, fileSize, useState } from '../lib.js';
-import { Badge, Button, Empty, Field, Icon, Input, confirm, toast, toastError, useLoad } from '../ui.js';
+import { Badge, Button, Empty, Field, Icon, Input, Toggle, confirm, toast, toastError, useLoad } from '../ui.js';
 
 export function CommandsTab({ id, d, commands, reload }) {
   const run = async (type, args, msg) => {
@@ -40,7 +40,7 @@ export function CommandsTab({ id, d, commands, reload }) {
     </div>
 
     <${WifiCommand} run=${run} />
-    <${ApnCommand} run=${run} />
+    <${ApnCommand} run=${run} id=${id} d=${d} />
     <${ValueCommands} run=${run} />
     <${TextCommands} run=${run} />
     <${InstallFromLibrary} run=${run} />
@@ -75,14 +75,43 @@ function WifiCommand({ run }) {
   </div>`;
 }
 
-function ApnCommand({ run }) {
+function ApnCommand({ run, id, d }) {
   const [name, setName] = useState('xphone');
   const [apn, setApn] = useState('internet');
   const [type, setType] = useState('default');
   const [protocol, setProtocol] = useState('IPV4V6');
+  const [locked, setLocked] = useState(d?.policy?.block_mobile_config === true);
+  const st = d?.info?.apn;
+  const list = Array.isArray(st?.list) ? st.list : [];
+  const setLock = async (v) => {
+    setLocked(v);
+    try { await api.post(`/devices/${id}/policy`, { block_mobile_config: v }); toast(v ? 'עריכת APN במכשיר ננעלה' : 'עריכת APN במכשיר שוחררה'); }
+    catch (err) { setLocked(!v); toastError(err); }
+  };
   return html`<div class="cmd-group">
     <h3><${Icon} name="settings" size=${16} /> הגדרת גלישה סלולרית (APN)</h3>
     <p class="muted small">מגדיר את נקודת הגישה לאינטרנט הסלולרי מרחוק (אנדרואיד 9+). משפיע רק על הסלולרי — לא על ה‑Wi‑Fi.</p>
+
+    <div class="apn-status">
+      ${st ? html`
+        <div class="apn-status-head">
+          <${Badge} tone=${st.enabled && list.length ? 'success' : 'neutral'}>
+            ${st.enabled && list.length ? 'APN מותאם פעיל' : st.enabled ? 'מצב מותאם פעיל' : 'כבוי'}
+          <//>
+          <span class="muted small">דיווח מהמכשיר</span>
+        </div>
+        ${list.length ? html`<div class="apn-list">
+          ${list.map((a, k) => html`<div class="apn-row" key=${k}>
+            <b dir="ltr">${a.apn || '—'}</b>${a.name ? html`<span class="muted small" dir="ltr">· ${a.name}</span>` : ''}
+          </div>`)}
+        </div>` : html`<p class="muted small">אין APN מותאם שהוגדר דרך הניהול.</p>`}
+      ` : html`<p class="muted small">המכשיר עדיין לא דיווח על מצב APN (או אנדרואיד מתחת ל‑9).</p>`}
+    </div>
+
+    <${Toggle} label="לאפשר הגדרת APN רק דרך הניהול"
+      hint="נעילת עריכת רשתות סלולריות במכשיר — המשתמש לא יוכל לשנות APN ידנית. אופציונלי."
+      checked=${locked} onChange=${setLock} />
+
     <div class="cmd-form">
       <${Input} placeholder="שם" dir="ltr" value=${name} onInput=${setName} />
       <${Input} placeholder="APN" dir="ltr" value=${apn} onInput=${setApn} />
