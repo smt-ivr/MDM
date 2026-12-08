@@ -79,15 +79,16 @@ export function DevicesPage({ me }) {
         ${tab === 'netfree' ? 'אף מכשיר לא דיווח על רשת נטפרי כרגע.' : 'מכשירים חדשים יופיעו כאן לאחר ההתקנה.'}
       <//>` : html`
       <div class="device-grid">
-        ${shown.map((d) => html`<${DeviceCard} key=${d.id} d=${d} isSuper=${me.is_super} onAct=${quickAct} />`)}
+        ${shown.map((d) => html`<${DeviceCard} key=${d.id} d=${d} isSuper=${me.is_super} published=${data?.published} onAct=${quickAct} />`)}
       </div>`}
   </div>`;
 }
 
-function DeviceCard({ d, isSuper, onAct }) {
+function DeviceCard({ d, isSuper, published, onAct }) {
   const nf = netFilter(d);
   const net = d.info?.net;
   const open = () => navigate('/device/' + d.id);
+  const outdated = published && d.version_code && d.version_code < published.versionCode;
   return html`<article class=${'device-card' + (d.status === 'pending' ? ' is-pending' : '')}>
     <button class="device-main" onClick=${open}>
       <span class=${'dot dot-' + statusTone(d)} />
@@ -103,6 +104,8 @@ function DeviceCard({ d, isSuper, onAct }) {
         </div>
         <div class="device-meta">
           <${Badge} tone=${statusTone(d)}>${statusText(d)}<//>
+          ${d.version_name ? html`<span class="muted small" dir="ltr" title="גרסת האפליקציה במכשיר">גרסה ${d.version_name}</span>` : null}
+          ${outdated ? html`<${Badge} tone="warn">עדכון זמין<//>` : null}
           ${d.info?.battery != null && html`<span class="muted small">🔋 ${d.info.battery}%</span>`}
           ${d.pending_apps ? html`<${Badge} tone="warn">${d.pending_apps} אפליקציות ממתינות<//>` : null}
           ${!d.is_owner && d.status !== 'pending' ? html`<${Badge} tone="danger">לא מנהל מכשיר<//>` : null}

@@ -139,6 +139,9 @@ function AssignModal({ d, onClose, reload }) {
 function Overview({ d, me, reload, patchPolicy }) {
   const i = d.info || {};
   const rows = [
+    d.version_name && ['גרסת אפליקציה', `${d.version_name}${d.version_code ? ` (${d.version_code})` : ''}`],
+    [d.manufacturer, d.model].filter(Boolean).length && ['דגם', [d.manufacturer, d.model].filter(Boolean).join(' ')],
+    d.android && ['אנדרואיד', d.android],
     i.battery != null && ['סוללה', `${i.battery}%${i.charging ? ' · בטעינה' : ''}`],
     i.net && ['רשת', (NET[i.net] || i.net) + (i.vpn ? ' · VPN' : '')],
     i.ssid && ['רשת Wi‑Fi', i.ssid],
