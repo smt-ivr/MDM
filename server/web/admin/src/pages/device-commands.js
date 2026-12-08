@@ -40,7 +40,6 @@ export function CommandsTab({ id, d, commands, reload }) {
     </div>
 
     <${WifiCommand} run=${run} />
-    <${ApnCommand} run=${run} id=${id} d=${d} />
     <${ValueCommands} run=${run} />
     <${TextCommands} run=${run} />
     <${InstallFromLibrary} run=${run} />
@@ -71,49 +70,6 @@ function WifiCommand({ run }) {
       <${Input} placeholder="סיסמה" dir="ltr" value=${pass} onInput=${setPass} />
       <${Button} kind="primary" small disabled=${!ssid.trim()} onClick=${() => { run('add_wifi', { ssid: ssid.trim(), password: pass }, 'נשלח'); setPass(''); }}>הוספה<//>
       <${Button} kind="ghost" small disabled=${!ssid.trim()} onClick=${() => run('remove_wifi', { ssid: ssid.trim() }, 'נשלח')}>הסרה<//>
-    </div>
-  </div>`;
-}
-
-function ApnCommand({ run, id, d }) {
-  const [name, setName] = useState('xphone');
-  const [apn, setApn] = useState('internet');
-  const [type, setType] = useState('default');
-  const [protocol, setProtocol] = useState('IPV4V6');
-  const st = d?.info?.apn;
-  const list = Array.isArray(st?.list) ? st.list : [];
-  return html`<div class="cmd-group">
-    <h3><${Icon} name="settings" size=${16} /> הגדרת גלישה סלולרית (APN)</h3>
-    <p class="muted small">מגדיר את נקודת הגישה לאינטרנט הסלולרי מרחוק (אנדרואיד 9+). משפיע רק על הסלולרי — לא על ה‑Wi‑Fi. עריכת ה‑APN במכשיר נשארת פתוחה; לנעילה הפעילו "חסימת הגדרות סלולר" בלשונית הגבלות.</p>
-
-    <div class="apn-status">
-      ${st ? html`
-        <div class="apn-status-head">
-          <${Badge} tone=${st.enabled && list.length ? 'success' : 'neutral'}>
-            ${st.enabled && list.length ? 'APN מותאם פעיל' : st.enabled ? 'מצב מותאם פעיל' : 'כבוי'}
-          <//>
-          <span class="muted small">דיווח מהמכשיר</span>
-        </div>
-        ${list.length ? html`<div class="apn-list">
-          ${list.map((a, k) => html`<div class="apn-row" key=${k}>
-            <b dir="ltr">${a.apn || '—'}</b>${a.name ? html`<span class="muted small" dir="ltr">· ${a.name}</span>` : ''}
-          </div>`)}
-        </div>` : html`<p class="muted small">אין APN מותאם שהוגדר דרך הניהול.</p>`}
-      ` : html`<p class="muted small">המכשיר עדיין לא דיווח על מצב APN (או אנדרואיד מתחת ל‑9).</p>`}
-    </div>
-
-    <div class="cmd-form">
-      <${Input} placeholder="שם" dir="ltr" value=${name} onInput=${setName} />
-      <${Input} placeholder="APN" dir="ltr" value=${apn} onInput=${setApn} />
-    </div>
-    <div class="cmd-form">
-      <${Input} placeholder="סוג APN (default)" dir="ltr" value=${type} onInput=${setType} />
-      <${Input} placeholder="פרוטוקול (IPV4V6)" dir="ltr" value=${protocol} onInput=${setProtocol} />
-    </div>
-    <div class="cmd-form">
-      <${Button} kind="primary" small disabled=${!apn.trim()}
-        onClick=${() => run('add_apn', { name: name.trim(), apn: apn.trim(), type: type.trim() || 'default', protocol: protocol.trim() || 'IPV4V6', roaming: protocol.trim() || 'IPV4V6' }, 'הגדרת APN נשלחה')}>שליחת APN<//>
-      <${Button} kind="ghost" small onClick=${() => run('remove_apn', null, 'בקשת ביטול APN נשלחה')}>ביטול APN מותאם<//>
     </div>
   </div>`;
 }

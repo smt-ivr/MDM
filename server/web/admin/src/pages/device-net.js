@@ -2,7 +2,7 @@
 // per-app domain rules, a live view of where each app connects, and external VPN/DNS/proxy.
 import { api } from '../api.js';
 import { html, useMemo, useState } from '../lib.js';
-import { AppIcon, AppPick, Button, Field, Icon, Input, Select, Spinner, Toggle, confirm, toast, toastError, useLoad } from '../ui.js';
+import { AppIcon, AppPick, Badge, Button, Field, Icon, Input, Select, Spinner, Toggle, confirm, toast, toastError, useLoad } from '../ui.js';
 import { labelOf } from './_shared.js';
 
 const DNS_UP = [
@@ -64,6 +64,9 @@ export function NetTab({ id, d, apps, savePolicy }) {
       <${DnsActivity} id=${id} apps=${apps} policy=${p} save=${save} />
     </div>`}
 
+    <h4>גלישה סלולרית (APN)</h4>
+    <${ApnSection} id=${id} d=${d} />
+
     <h4>מתקדם</h4>
     <${Field} label="VPN חיצוני קבוע" hint="לא פעיל כשחומת האש דלוקה">
       <${Select} value=${p.vpn_pkg || ''} placeholder="ללא"
@@ -73,6 +76,53 @@ export function NetTab({ id, d, apps, savePolicy }) {
     <${Toggle} label="חסימת שינוי הגדרות VPN" checked=${!!p.block_vpn_config} onChange=${(v) => save({ block_vpn_config: v })} />
     <${TextSave} label="Private DNS" hint="שרת DNS מוצפן של המערכת (למשל family.cloudflare-dns.com)" value=${p.private_dns || ''} onSave=${(v) => save({ private_dns: v })} />
     <${TextSave} label="פרוקסי" placeholder="host:port" value=${p.proxy || ''} onSave=${(v) => save({ proxy: v })} />
+  </div>`;
+}
+
+// Cellular APN. Setting one uses Android's device-owner "override APN", which forces the APN and —
+// on many devices — greys out the APN editor while it is active. Removing it restores normal editing.
+function ApnSection({ id, d }) {
+  const [name, setName] = useState('xphone');
+  const [apn, setApn] = useState('internet');
+  const [type, setType] = useState('default');
+  const [protocol, setProtocol] = useState('IPV4V6');
+  const st = d.info?.apn;
+  const list = Array.isArray(st?.list) ? st.list : [];
+  const run = async (kind, args, msg) => {
+    try { await api.post(`/devices/${id}/command`, { type: kind, args: args || null }); toast(msg || (d.live ? 'נשלח למכשיר' : 'נשלח · יבוצע בהתחברות')); }
+    catch (err) { toastError(err); }
+  };
+  return html`<div class="apn-section">
+    <p class="muted small">מגדיר את נקודת הגישה לאינטרנט הסלולרי מרחוק (אנדרואיד 9+). משפיע רק על הסלולרי, לא על ה‑Wi‑Fi.
+      <b>שים לב:</b> אנדרואיד מאכף את ה‑APN המרוחק וברוב המכשירים נועל בזמן זה את עריכת ה‑APN במכשיר. ל"ביטול APN מותאם" מחזיר עריכה רגילה.</p>
+
+    <div class="apn-status">
+      ${st ? html`
+        <div class="apn-status-head">
+          <${Badge} tone=${st.enabled && list.length ? 'success' : 'neutral'}>
+            ${st.enabled && list.length ? 'APN מותאם פעיל (נעול לעריכה במכשיר)' : st.enabled ? 'מצב מותאם פעיל' : 'כבוי — עריכה פתוחה במכשיר'}
+          <//>
+          <span class="muted small">דיווח מהמכשיר</span>
+        </div>
+        ${list.length ? html`<div class="apn-list">
+          ${list.map((a, k) => html`<div class="apn-row" key=${k}>
+            <b dir="ltr">${a.apn || '—'}</b>${a.name ? html`<span class="muted small" dir="ltr">· ${a.name}</span>` : ''}
+          </div>`)}
+        </div>` : html`<p class="muted small">אין APN מותאם שהוגדר דרך הניהול.</p>`}
+      ` : html`<p class="muted small">המכשיר עדיין לא דיווח על מצב APN (או אנדרואיד מתחת ל‑9).</p>`}
+    </div>
+
+    <div class="row" style="gap:8px;flex-wrap:wrap">
+      <${Input} placeholder="שם" dir="ltr" value=${name} onInput=${setName} />
+      <${Input} placeholder="APN" dir="ltr" value=${apn} onInput=${setApn} />
+      <${Input} placeholder="סוג (default)" dir="ltr" value=${type} onInput=${setType} />
+      <${Input} placeholder="פרוטוקול (IPV4V6)" dir="ltr" value=${protocol} onInput=${setProtocol} />
+    </div>
+    <div class="row-end" style="gap:8px;margin-top:8px">
+      <${Button} kind="ghost" small onClick=${() => run('remove_apn', null, 'בקשת ביטול APN נשלחה — העריכה במכשיר תשוחרר')}>ביטול APN מותאם<//>
+      <${Button} kind="primary" small disabled=${!apn.trim()}
+        onClick=${() => run('add_apn', { name: name.trim(), apn: apn.trim(), type: type.trim() || 'default', protocol: protocol.trim() || 'IPV4V6', roaming: protocol.trim() || 'IPV4V6' }, 'הגדרת APN נשלחה')}>שליחת APN<//>
+    </div>
   </div>`;
 }
 

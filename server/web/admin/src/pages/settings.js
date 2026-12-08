@@ -20,6 +20,8 @@ export function SettingsPage() {
       email_enabled: cfg.email_enabled, mail_from: cfg.mail_from || '',
       brand_name: cfg.brand_name || '', brand_dev: cfg.brand_dev || '',
       contact_phone: cfg.contact_phone || '', contact_email: cfg.contact_email || '', site_url: cfg.site_url || '',
+      dev_org_name: cfg.dev_org_name || '', dev_support_short: cfg.dev_support_short || '',
+      dev_support_long: cfg.dev_support_long || '', dev_lock_info: cfg.dev_lock_info || '',
     };
     if (cfg.resend_api_key) patch.resend_api_key = cfg.resend_api_key; // only when changed
     try { await api.post('/config', patch); toast('ההגדרות נשמרו'); setCfg((c) => ({ ...c, resend_api_key: '' })); }
@@ -61,6 +63,17 @@ export function SettingsPage() {
         <${Field} label="שורת פיתוח"><${Input} value=${cfg.brand_dev} onInput=${set('brand_dev')} /><//>
       </div>
       <${Field} label="כתובת האתר"><${Input} dir="ltr" value=${cfg.site_url} onInput=${set('site_url')} /><//>
+    </section>
+
+    <section class="settings-card">
+      <h3><${Icon} name="shield" size=${18} /> הודעות מערכת במכשירים (ברירת מחדל)</h3>
+      <p class="muted small">אלה מוצגים על ידי אנדרואיד בכל המכשירים — למשל כשמשתמש לוחץ על הגדרה שחסומה בניהול. אפשר להחריג מכשיר מסוים בטאב "ארגון והודעות" של אותו מכשיר.</p>
+      <${Field} label="שם הארגון"><${Input} value=${cfg.dev_org_name || ''} onInput=${set('dev_org_name')} placeholder="לדוגמה: SMT ניהול מכשירים" /><//>
+      <${Field} label="הודעה בלחיצה על הגדרה חסומה" hint="מופיעה כשהמשתמש לוחץ על ה‑(i) ליד הגדרה שחסומה בניהול">
+        <textarea class="input" rows="2" value=${cfg.dev_support_short || ''} onInput=${(e) => set('dev_support_short')(e.currentTarget.value)} placeholder="ההגדרה הזו מנוהלת על ידי המערכת. לפרטים פנו למנהל." /><//>
+      <${Field} label="מדיניות / הסבר ארוך" hint="בפרטי מנהל המכשיר בהגדרות">
+        <textarea class="input" rows="3" value=${cfg.dev_support_long || ''} onInput=${(e) => set('dev_support_long')(e.currentTarget.value)} /><//>
+      <${Field} label="טקסט על מסך הנעילה"><${Input} value=${cfg.dev_lock_info || ''} onInput=${set('dev_lock_info')} /><//>
     </section>
 
     <section class="settings-card">

@@ -81,6 +81,7 @@ export const DEFAULT_POLICY = {
   agent_always: true, // the agent runs all the time (instant changes); off = wakes every sync_minutes, nothing stays running
   sync_minutes: 15, // how often the device checks in when not always-on (minutes); 0 = never (manual sync only)
   // branding / admin-facing messages shown by the system
+  brand_mode: "inherit", // inherit (use the global defaults) | custom (this device's values below) | none (empty)
   org_name: "", // organization name the system shows in admin screens
   support_short: "", // shown when the user taps a setting blocked by the admin (the (i) on a greyed option)
   support_long: "", // a longer policy/explanation shown in the device-admin details
@@ -91,7 +92,7 @@ export const DEFAULT_POLICY = {
   block_location_config: false, // turning location off
 };
 
-const POLICY_STRINGS = ["kiosk_pkg", "wifi_allowed", "vpn_pkg", "private_dns", "proxy", "local_pin", "net_mode", "dns_block", "dns_upstream", "open_code", "admin_reply", "org_name", "support_short", "support_long", "lock_info"];
+const POLICY_STRINGS = ["kiosk_pkg", "wifi_allowed", "vpn_pkg", "private_dns", "proxy", "local_pin", "net_mode", "dns_block", "dns_upstream", "open_code", "admin_reply", "brand_mode", "org_name", "support_short", "support_long", "lock_info"];
 const POLICY_LISTS = ["dial_codes", "net_apps", "protect_apps", "no_uninstall_apps", "no_control_apps", "no_disable_apps", "kiosk_apps", "app_rules", "schedules"];
 // Integer policy values, with the allowed range; anything out of range is clamped.
 const POLICY_INTS = { sync_minutes: [0, 1440] };
@@ -166,6 +167,11 @@ const CONFIG_FIELDS = {
   contact_phone: { max: 40 },
   contact_email: { max: 120 },
   site_url: { max: 200 },
+  // Global defaults for the device-owner messages Android shows (per-device can override).
+  dev_org_name: { max: 120 },
+  dev_support_short: { max: 200 },
+  dev_support_long: { max: 4000 },
+  dev_lock_info: { max: 200 },
 };
 const CONFIG_DEFAULTS = {
   google_enabled: "0",
@@ -178,6 +184,10 @@ const CONFIG_DEFAULTS = {
   contact_phone: "",
   contact_email: "",
   site_url: "https://smti.uk/mdm",
+  dev_org_name: "",
+  dev_support_short: "",
+  dev_support_long: "",
+  dev_lock_info: "",
 };
 
 function clip(v, n) {
@@ -1109,6 +1119,13 @@ export class Hub extends DurableObject {
         localPinHash: policy.local_pin ? await sha256(d.id + ":pin:" + policy.local_pin) : null,
       };
       delete res.policy.local_pin;
+      // Branding / support messages: global defaults unless this device overrides them.
+      const brand = this.effectiveBrand(policy);
+      res.policy.org_name = brand.org_name;
+      res.policy.support_short = brand.support_short;
+      res.policy.support_long = brand.support_long;
+      res.policy.lock_info = brand.lock_info;
+      delete res.policy.brand_mode;
       // Dial codes go to the device only as hashes.
       res.policy.dialCodes = [];
       for (const g of policy.dial_codes || []) {
@@ -1294,6 +1311,21 @@ export class Hub extends DurableObject {
       "INSERT INTO commands(device_id,type,args,created_at,sent_at,done_at,ok,result) VALUES(?,?,?,?,?,?,1,?)",
       id, "local", JSON.stringify({ text: clip(text, 300) }), now, now, now, "בוצע במכשיר"
     );
+  }
+
+  /** The org/support messages a device should actually get: its own override, nothing, or the global defaults. */
+  effectiveBrand(policy) {
+    const mode = policy.brand_mode || "inherit";
+    if (mode === "none") return { org_name: "", support_short: "", support_long: "", lock_info: "" };
+    if (mode === "custom") return {
+      org_name: policy.org_name || "", support_short: policy.support_short || "",
+      support_long: policy.support_long || "", lock_info: policy.lock_info || "",
+    };
+    const cfg = this.getConfig();
+    return {
+      org_name: cfg.dev_org_name || "", support_short: cfg.dev_support_short || "",
+      support_long: cfg.dev_support_long || "", lock_info: cfg.dev_lock_info || "",
+    };
   }
 
   setPolicy(id, patch, fromDevice) {
