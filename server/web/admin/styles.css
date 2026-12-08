@@ -1024,3 +1024,8 @@ kbd { font: 12px/1 var(--font); padding: 3px 6px; border-radius: 5px; border: 1p
 .apn-status-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .apn-list { display: flex; flex-direction: column; gap: 4px; }
 .apn-row { display: flex; align-items: baseline; gap: 6px; }
+
+/* Organization & system-message tab */
+.brand-field { padding: 12px 0; border-top: 1px solid var(--border); }
+.brand-field:first-of-type { border-top: 0; }
+.brand-label { display: block; font-weight: 600; margin-bottom: 2px; }

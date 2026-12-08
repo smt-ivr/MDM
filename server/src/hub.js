@@ -80,13 +80,18 @@ export const DEFAULT_POLICY = {
   remote_notice: false, // show a notice on the device while its screen is watched
   agent_always: true, // the agent runs all the time (instant changes); off = wakes every sync_minutes, nothing stays running
   sync_minutes: 15, // how often the device checks in when not always-on (minutes); 0 = never (manual sync only)
+  // branding / admin-facing messages shown by the system
+  org_name: "", // organization name the system shows in admin screens
+  support_short: "", // shown when the user taps a setting blocked by the admin (the (i) on a greyed option)
+  support_long: "", // a longer policy/explanation shown in the device-admin details
+  lock_info: "", // text shown on the lock screen
   // managing from the device itself
   local_admin: false, // a management screen inside the app, behind a PIN
   local_pin: "",
   block_location_config: false, // turning location off
 };
 
-const POLICY_STRINGS = ["kiosk_pkg", "wifi_allowed", "vpn_pkg", "private_dns", "proxy", "local_pin", "net_mode", "dns_block", "dns_upstream", "open_code", "admin_reply"];
+const POLICY_STRINGS = ["kiosk_pkg", "wifi_allowed", "vpn_pkg", "private_dns", "proxy", "local_pin", "net_mode", "dns_block", "dns_upstream", "open_code", "admin_reply", "org_name", "support_short", "support_long", "lock_info"];
 const POLICY_LISTS = ["dial_codes", "net_apps", "protect_apps", "no_uninstall_apps", "no_control_apps", "no_disable_apps", "kiosk_apps", "app_rules", "schedules"];
 // Integer policy values, with the allowed range; anything out of range is clamped.
 const POLICY_INTS = { sync_minutes: [0, 1440] };
@@ -1298,7 +1303,7 @@ export class Hub extends DurableObject {
     for (const k of Object.keys(DEFAULT_POLICY)) {
       if (!(k in patch)) continue;
       if (POLICY_LISTS.includes(k)) p[k] = cleanList(k, patch[k]);
-      else if (POLICY_STRINGS.includes(k)) p[k] = (clip(patch[k], k === "dns_block" ? 20000 : 500) || "").trim();
+      else if (POLICY_STRINGS.includes(k)) p[k] = (clip(patch[k], k === "dns_block" ? 20000 : (k === "support_long" ? 4000 : 500)) || "").trim();
       else if (POLICY_INTS[k]) p[k] = clampInt(patch[k], POLICY_INTS[k], DEFAULT_POLICY[k]);
       else p[k] = !!patch[k];
     }

@@ -111,6 +111,31 @@ public final class Owner {
             err.append("statusbar ");
         }
 
+        // Organization name + the support messages the system shows when the user hits a blocked
+        // setting (the "controlled by your admin" text and the (i) on a greyed option).
+        if (sdk >= 24) {
+            try {
+                String org = p.optString("org_name", "").trim();
+                dpm.setOrganizationName(admin, org.isEmpty() ? null : org);
+            } catch (Exception ignored) {
+            }
+            try {
+                String msg = p.optString("support_short", "").trim();
+                dpm.setShortSupportMessage(admin, msg.isEmpty() ? null : msg);
+            } catch (Exception ignored) {
+            }
+            try {
+                String msg = p.optString("support_long", "").trim();
+                dpm.setLongSupportMessage(admin, msg.isEmpty() ? null : msg);
+            } catch (Exception ignored) {
+            }
+            try {
+                String info = p.optString("lock_info", "").trim();
+                dpm.setDeviceOwnerLockScreenInfo(admin, info.isEmpty() ? null : info);
+            } catch (Exception ignored) {
+            }
+        }
+
         // Wi-Fi off / allowed networks
         try {
             android.net.wifi.WifiManager wm = c.getApplicationContext().getSystemService(android.net.wifi.WifiManager.class);

@@ -10,6 +10,7 @@ import { TimesTab } from './device-times.js';
 import { CommandsTab } from './device-commands.js';
 import { LocationTab } from './device-location.js';
 import { ScreenTab } from './device-screen.js';
+import { BrandTab } from './device-brand.js';
 
 const NET = { wifi: 'Wi‑Fi', cellular: 'סלולרי', ethernet: 'כבל', other: 'רשת' };
 
@@ -38,6 +39,7 @@ export function DevicePage({ me, id }) {
     ['kiosk', 'קיוסק', 'home'],
     ['times', 'זמנים וקודים', 'clock'],
     ['policy', 'הגבלות', 'settings'],
+    ['brand', 'ארגון והודעות', 'shield'],
     ['commands', 'פקודות', 'play'],
     ['location', 'מיקום', 'pin'],
     ['screen', 'מסך חי', 'eye'],
@@ -59,6 +61,7 @@ export function DevicePage({ me, id }) {
       ${tab === 'kiosk' && html`<${KioskTab} d=${d} apps=${data.apps} savePolicy=${savePolicy} />`}
       ${tab === 'times' && html`<${TimesTab} d=${d} apps=${data.apps} savePolicy=${savePolicy} />`}
       ${tab === 'policy' && html`<${PolicyTab} id=${id} d=${d} apps=${data.apps} savePolicy=${savePolicy} reload=${reload} />`}
+      ${tab === 'brand' && html`<${BrandTab} d=${d} savePolicy=${savePolicy} />`}
       ${tab === 'commands' && html`<${CommandsTab} id=${id} d=${d} commands=${data.commands} reload=${reload} />`}
       ${tab === 'location' && html`<${LocationTab} id=${id} d=${d} track=${data.track} reload=${reload} />`}
       ${tab === 'screen' && html`<${ScreenTab} id=${id} d=${d} />`}
