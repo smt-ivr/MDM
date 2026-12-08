@@ -40,6 +40,7 @@ export function CommandsTab({ id, d, commands, reload }) {
     </div>
 
     <${WifiCommand} run=${run} />
+    <${ApnCommand} run=${run} />
     <${ValueCommands} run=${run} />
     <${TextCommands} run=${run} />
     <${InstallFromLibrary} run=${run} />
@@ -70,6 +71,30 @@ function WifiCommand({ run }) {
       <${Input} placeholder="סיסמה" dir="ltr" value=${pass} onInput=${setPass} />
       <${Button} kind="primary" small disabled=${!ssid.trim()} onClick=${() => { run('add_wifi', { ssid: ssid.trim(), password: pass }, 'נשלח'); setPass(''); }}>הוספה<//>
       <${Button} kind="ghost" small disabled=${!ssid.trim()} onClick=${() => run('remove_wifi', { ssid: ssid.trim() }, 'נשלח')}>הסרה<//>
+    </div>
+  </div>`;
+}
+
+function ApnCommand({ run }) {
+  const [name, setName] = useState('xphone');
+  const [apn, setApn] = useState('internet');
+  const [type, setType] = useState('default');
+  const [protocol, setProtocol] = useState('IPV4V6');
+  return html`<div class="cmd-group">
+    <h3><${Icon} name="settings" size=${16} /> הגדרת גלישה סלולרית (APN)</h3>
+    <p class="muted small">מגדיר את נקודת הגישה לאינטרנט הסלולרי מרחוק (אנדרואיד 9+). משפיע רק על הסלולרי — לא על ה‑Wi‑Fi.</p>
+    <div class="cmd-form">
+      <${Input} placeholder="שם" dir="ltr" value=${name} onInput=${setName} />
+      <${Input} placeholder="APN" dir="ltr" value=${apn} onInput=${setApn} />
+    </div>
+    <div class="cmd-form">
+      <${Input} placeholder="סוג APN (default)" dir="ltr" value=${type} onInput=${setType} />
+      <${Input} placeholder="פרוטוקול (IPV4V6)" dir="ltr" value=${protocol} onInput=${setProtocol} />
+    </div>
+    <div class="cmd-form">
+      <${Button} kind="primary" small disabled=${!apn.trim()}
+        onClick=${() => run('add_apn', { name: name.trim(), apn: apn.trim(), type: type.trim() || 'default', protocol: protocol.trim() || 'IPV4V6', roaming: protocol.trim() || 'IPV4V6' }, 'הגדרת APN נשלחה')}>שליחת APN<//>
+      <${Button} kind="ghost" small onClick=${() => run('remove_apn', null, 'בקשת ביטול APN נשלחה')}>ביטול APN מותאם<//>
     </div>
   </div>`;
 }

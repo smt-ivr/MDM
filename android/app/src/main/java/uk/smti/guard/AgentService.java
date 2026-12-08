@@ -501,6 +501,14 @@ public class AgentService extends Service {
                 case "remove_wifi":
                     out = Wifi.remove(this, args.optString("ssid"));
                     break;
+                case "add_apn":
+                    out = Apn.set(this, args.optString("name"), args.optString("apn"),
+                            args.optString("type", "default"), args.optString("protocol", "IPV4V6"),
+                            args.optString("roaming", "IPV4V6"));
+                    break;
+                case "remove_apn":
+                    out = Apn.clear(this);
+                    break;
                 case "reboot":
                     report(id, true, "מפעיל מחדש");
                     dpm.reboot(AdminReceiver.component(this));
