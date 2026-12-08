@@ -88,6 +88,16 @@ function ApnCommand({ run, id, d }) {
     try { await api.post(`/devices/${id}/policy`, { block_mobile_config: v }); toast(v ? 'עריכת APN במכשיר ננעלה' : 'עריכת APN במכשיר שוחררה'); }
     catch (err) { setLocked(!v); toastError(err); }
   };
+  // Full release: remove the override on the device AND make sure the lock policy is off, so a
+  // later sync does not re-grey the APN editor.
+  const releaseApn = async () => {
+    try {
+      await api.post(`/devices/${id}/command`, { type: 'remove_apn', args: null });
+      await api.post(`/devices/${id}/policy`, { block_mobile_config: false });
+      setLocked(false);
+      toast('שחרור APN נשלח — ה‑override יוסר והעריכה במכשיר תשוחרר');
+    } catch (err) { toastError(err); }
+  };
   return html`<div class="cmd-group">
     <h3><${Icon} name="settings" size=${16} /> הגדרת גלישה סלולרית (APN)</h3>
     <p class="muted small">מגדיר את נקודת הגישה לאינטרנט הסלולרי מרחוק (אנדרואיד 9+). משפיע רק על הסלולרי — לא על ה‑Wi‑Fi.</p>
@@ -123,7 +133,7 @@ function ApnCommand({ run, id, d }) {
     <div class="cmd-form">
       <${Button} kind="primary" small disabled=${!apn.trim()}
         onClick=${() => run('add_apn', { name: name.trim(), apn: apn.trim(), type: type.trim() || 'default', protocol: protocol.trim() || 'IPV4V6', roaming: protocol.trim() || 'IPV4V6' }, 'הגדרת APN נשלחה')}>שליחת APN<//>
-      <${Button} kind="ghost" small onClick=${() => run('remove_apn', null, 'בקשת ביטול APN נשלחה')}>ביטול APN מותאם<//>
+      <${Button} kind="ghost" small onClick=${releaseApn}>שחרור הגדרות APN (ביטול והסרת נעילה)<//>
     </div>
   </div>`;
 }
