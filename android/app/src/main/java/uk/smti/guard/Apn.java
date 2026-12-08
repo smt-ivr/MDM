@@ -94,9 +94,9 @@ public final class Apn {
     }
 
     /**
-     * Fully releases APN control: removes the override APNs we added, turns override mode off, and
-     * also lifts the mobile‑networks restriction so the APN editor on the device is usable again.
-     * This is what "release / cancel custom APN" should do, so the device never stays locked.
+     * Removes the override APNs we added and turns override mode off. This only affects the custom
+     * APN — it does NOT touch the mobile‑networks lock, which is a separate device restriction
+     * (block_mobile_config), independent of whether an APN is configured.
      */
     public static String clear(Context c) {
         if (Build.VERSION.SDK_INT < 28) return "נדרש אנדרואיד 9 ומעלה";
@@ -111,18 +111,10 @@ public final class Apn {
                 } catch (Exception ignored) {
                 }
             }
-            try {
-                dpm.setOverrideApnsEnabled(admin, false);
-            } catch (Exception ignored) {
-            }
-            // Make sure the editor is not left greyed out by the mobile‑networks restriction.
-            try {
-                dpm.clearUserRestriction(admin, android.os.UserManager.DISALLOW_CONFIG_MOBILE_NETWORKS);
-            } catch (Exception ignored) {
-            }
-            return n == 0 ? "מצב ה‑APN המותאם בוטל והעריכה במכשיר שוחררה" : "ה‑APN המותאם הוסר והעריכה במכשיר שוחררה";
+            dpm.setOverrideApnsEnabled(admin, false);
+            return n == 0 ? "לא נמצא APN מותאם להסרה" : "ה‑APN המותאם הוסר";
         } catch (Exception e) {
-            return "שגיאה בשחרור APN: " + e.getMessage();
+            return "שגיאה בהסרת APN: " + e.getMessage();
         }
     }
 

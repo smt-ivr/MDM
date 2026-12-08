@@ -144,6 +144,8 @@ function Overview({ d, me, reload, patchPolicy }) {
     d.android && ['אנדרואיד', d.android],
     i.battery != null && ['סוללה', `${i.battery}%${i.charging ? ' · בטעינה' : ''}`],
     i.net && ['רשת', (NET[i.net] || i.net) + (i.vpn ? ' · VPN' : '')],
+    i.carrier && ['חברת סלולר', i.carrier + (i.roaming ? ' · בנדידה' : '') + (i.simCarrier ? ` (SIM: ${i.simCarrier})` : '')],
+    i.noSim && ['כרטיס SIM', 'לא מזוהה כרטיס SIM'],
     i.ssid && ['רשת Wi‑Fi', i.ssid],
     i.ip && ['כתובת IP', i.ip],
     i.dns && ['DNS פרטי', i.dns],

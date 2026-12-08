@@ -78,7 +78,8 @@ export const DEFAULT_POLICY = {
   remote_screen: false, // the admin may view and control the screen (needs the accessibility service on the device)
   remote_camera: false, // the admin may view the camera
   remote_notice: false, // show a notice on the device while its screen is watched
-  agent_always: true, // the agent runs all the time (instant changes); off = wakes every 15 minutes, nothing stays running
+  agent_always: true, // the agent runs all the time (instant changes); off = wakes every sync_minutes, nothing stays running
+  sync_minutes: 15, // how often the device checks in when not always-on (minutes); 0 = never (manual sync only)
   // managing from the device itself
   local_admin: false, // a management screen inside the app, behind a PIN
   local_pin: "",
@@ -87,6 +88,14 @@ export const DEFAULT_POLICY = {
 
 const POLICY_STRINGS = ["kiosk_pkg", "wifi_allowed", "vpn_pkg", "private_dns", "proxy", "local_pin", "net_mode", "dns_block", "dns_upstream", "open_code", "admin_reply"];
 const POLICY_LISTS = ["dial_codes", "net_apps", "protect_apps", "no_uninstall_apps", "no_control_apps", "no_disable_apps", "kiosk_apps", "app_rules", "schedules"];
+// Integer policy values, with the allowed range; anything out of range is clamped.
+const POLICY_INTS = { sync_minutes: [0, 1440] };
+
+function clampInt(v, [lo, hi], dflt) {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return dflt;
+  return Math.min(hi, Math.max(lo, n));
+}
 
 function cleanList(k, v) {
   if (!Array.isArray(v)) return [];
@@ -429,6 +438,7 @@ export class Hub extends DurableObject {
       if (!(k in obj)) continue;
       if (POLICY_LISTS.includes(k)) out[k] = cleanList(k, obj[k]);
       else if (POLICY_STRINGS.includes(k)) out[k] = (clip(obj[k], 500) || "").trim();
+      else if (POLICY_INTS[k]) out[k] = clampInt(obj[k], POLICY_INTS[k], DEFAULT_POLICY[k]);
       else out[k] = !!obj[k];
     }
     return out;
@@ -1289,6 +1299,7 @@ export class Hub extends DurableObject {
       if (!(k in patch)) continue;
       if (POLICY_LISTS.includes(k)) p[k] = cleanList(k, patch[k]);
       else if (POLICY_STRINGS.includes(k)) p[k] = (clip(patch[k], k === "dns_block" ? 20000 : 500) || "").trim();
+      else if (POLICY_INTS[k]) p[k] = clampInt(patch[k], POLICY_INTS[k], DEFAULT_POLICY[k]);
       else p[k] = !!patch[k];
     }
     this.sql.exec("UPDATE devices SET policy=? WHERE id=?", JSON.stringify(p), id);

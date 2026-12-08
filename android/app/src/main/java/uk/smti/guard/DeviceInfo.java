@@ -82,6 +82,23 @@ public final class DeviceInfo {
             Usage.fill(c, o);
             org.json.JSONObject apn = Apn.status(c);
             if (apn != null) o.put("apn", apn);
+            try {
+                android.telephony.TelephonyManager tm = c.getSystemService(android.telephony.TelephonyManager.class);
+                if (tm != null && tm.getSimState() == android.telephony.TelephonyManager.SIM_STATE_READY) {
+                    String net = tm.getNetworkOperatorName();
+                    String sim = tm.getSimOperatorName();
+                    String carrier = (net != null && !net.trim().isEmpty()) ? net.trim() : (sim == null ? "" : sim.trim());
+                    if (!carrier.isEmpty()) o.put("carrier", carrier);
+                    if (sim != null && !sim.trim().isEmpty() && !sim.trim().equals(carrier)) o.put("simCarrier", sim.trim());
+                    try {
+                        o.put("roaming", tm.isNetworkRoaming());
+                    } catch (Exception ignored) {
+                    }
+                } else if (tm != null) {
+                    o.put("noSim", true);
+                }
+            } catch (Exception ignored) {
+            }
             java.util.Set<String> d = DialCodeReceiver.blocked(c);
             if (!d.isEmpty()) o.put("dialBlocked", new org.json.JSONArray(d));
         } catch (Exception ignored) {

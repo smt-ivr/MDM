@@ -16,7 +16,11 @@ const SECTIONS = [
     ['remote_screen', 'צפייה ושליטה מרחוק במסך', 'מאפשר את לשונית "מסך"'],
     ['remote_camera', 'צפייה במצלמה מרחוק', 'עובד גם במכשירים ישנים'],
     ['remote_notice', 'התראה במכשיר בזמן צפייה', 'כבוי = צופים בלי התראה'],
-    ['agent_always', 'אפליקציית הניהול פועלת כל הזמן', 'דלוק: שינויים מיידיים. כבוי: מתעורר כל 15 דק׳ (חוסך סוללה)'],
+    ['agent_always', 'אפליקציית הניהול פועלת כל הזמן', 'דלוק: שינויים מיידיים. כבוי: מתעורר לפי "תדירות הבדיקה" (חוסך סוללה)'],
+    ['sync_minutes', 'תדירות בדיקה ברקע', 'כל כמה זמן המכשיר בודק עדכונים כשאינו פועל כל הזמן. "אף פעם" = סנכרון ידני בלבד (לטלפון מנהל)', 'choice', [
+      [15, 'כל 15 דקות (ברירת מחדל)'], [30, 'כל 30 דקות'], [60, 'כל שעה'], [120, 'כל שעתיים'],
+      [240, 'כל 4 שעות'], [480, 'כל 8 שעות'], [0, 'אף פעם — סנכרון ידני בלבד'],
+    ]],
     ['no_lock_screen', 'בלי מסך נעילה', 'אחרי כיבוי המסך חוזר ישר לפעולה'],
     ['block_dev', 'חסימת אפשרויות מפתחים וניפוי', 'מונע עקיפה דרך ADB'],
     ['block_reset', 'חסימת איפוס להגדרות יצרן', ''],
@@ -83,8 +87,11 @@ export function PolicyTab({ id, d, apps, savePolicy, reload }) {
     </div>
 
     ${SECTIONS.map(([title, fields]) => html`<${Section} key=${title} title=${title}>
-      ${fields.map(([key, label, hint, type]) => type === 'text'
+      ${fields.map(([key, label, hint, type, opts]) => type === 'text'
         ? html`<${TextRow} key=${key} label=${label} hint=${hint} value=${policy[key] || ''} onSave=${(v) => save(key, v)} />`
+        : type === 'choice'
+        ? html`<${ChoiceRow} key=${key} label=${label} hint=${hint} opts=${opts}
+            value=${policy[key]} onChange=${(v) => save(key, v)} />`
         : html`<${Toggle} key=${key} label=${label} hint=${hint}
             checked=${!!policy[key]} onChange=${(on) => onToggle(key, type === 'danger', on)} />`)}
     <//>`)}
@@ -150,6 +157,15 @@ function Section({ title, children }) {
     </button>
     ${open && html`<div class="section-body">${children}</div>`}
   </section>`;
+}
+
+/** A labelled dropdown for a numeric/choice policy value (e.g. the background check interval). */
+function ChoiceRow({ label, hint, opts, value, onChange }) {
+  const cur = value == null ? opts[0][0] : value;
+  return html`<${Field} label=${label} hint=${hint}>
+    <${Select} value=${String(cur)} options=${opts.map(([v, l]) => ({ value: String(v), label: l }))}
+      onChange=${(v) => { if (v != null && v !== '') onChange(Number(v)); }} placeholder=${undefined} />
+  <//>`;
 }
 
 function TextRow({ label, hint, value, onSave }) {

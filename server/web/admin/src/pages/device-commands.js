@@ -1,7 +1,7 @@
 // Remote commands for a device + a log of recent commands and their results.
 import { api } from '../api.js';
 import { html, timeAgo, fileSize, useState } from '../lib.js';
-import { Badge, Button, Empty, Field, Icon, Input, Toggle, confirm, toast, toastError, useLoad } from '../ui.js';
+import { Badge, Button, Empty, Field, Icon, Input, confirm, toast, toastError, useLoad } from '../ui.js';
 
 export function CommandsTab({ id, d, commands, reload }) {
   const run = async (type, args, msg) => {
@@ -80,27 +80,11 @@ function ApnCommand({ run, id, d }) {
   const [apn, setApn] = useState('internet');
   const [type, setType] = useState('default');
   const [protocol, setProtocol] = useState('IPV4V6');
-  const [locked, setLocked] = useState(d?.policy?.block_mobile_config === true);
   const st = d?.info?.apn;
   const list = Array.isArray(st?.list) ? st.list : [];
-  const setLock = async (v) => {
-    setLocked(v);
-    try { await api.post(`/devices/${id}/policy`, { block_mobile_config: v }); toast(v ? 'עריכת APN במכשיר ננעלה' : 'עריכת APN במכשיר שוחררה'); }
-    catch (err) { setLocked(!v); toastError(err); }
-  };
-  // Full release: remove the override on the device AND make sure the lock policy is off, so a
-  // later sync does not re-grey the APN editor.
-  const releaseApn = async () => {
-    try {
-      await api.post(`/devices/${id}/command`, { type: 'remove_apn', args: null });
-      await api.post(`/devices/${id}/policy`, { block_mobile_config: false });
-      setLocked(false);
-      toast('שחרור APN נשלח — ה‑override יוסר והעריכה במכשיר תשוחרר');
-    } catch (err) { toastError(err); }
-  };
   return html`<div class="cmd-group">
     <h3><${Icon} name="settings" size=${16} /> הגדרת גלישה סלולרית (APN)</h3>
-    <p class="muted small">מגדיר את נקודת הגישה לאינטרנט הסלולרי מרחוק (אנדרואיד 9+). משפיע רק על הסלולרי — לא על ה‑Wi‑Fi.</p>
+    <p class="muted small">מגדיר את נקודת הגישה לאינטרנט הסלולרי מרחוק (אנדרואיד 9+). משפיע רק על הסלולרי — לא על ה‑Wi‑Fi. עריכת ה‑APN במכשיר נשארת פתוחה; לנעילה הפעילו "חסימת הגדרות סלולר" בלשונית הגבלות.</p>
 
     <div class="apn-status">
       ${st ? html`
@@ -118,10 +102,6 @@ function ApnCommand({ run, id, d }) {
       ` : html`<p class="muted small">המכשיר עדיין לא דיווח על מצב APN (או אנדרואיד מתחת ל‑9).</p>`}
     </div>
 
-    <${Toggle} label="לאפשר הגדרת APN רק דרך הניהול"
-      hint="נעילת עריכת רשתות סלולריות במכשיר — המשתמש לא יוכל לשנות APN ידנית. אופציונלי."
-      checked=${locked} onChange=${setLock} />
-
     <div class="cmd-form">
       <${Input} placeholder="שם" dir="ltr" value=${name} onInput=${setName} />
       <${Input} placeholder="APN" dir="ltr" value=${apn} onInput=${setApn} />
@@ -133,7 +113,7 @@ function ApnCommand({ run, id, d }) {
     <div class="cmd-form">
       <${Button} kind="primary" small disabled=${!apn.trim()}
         onClick=${() => run('add_apn', { name: name.trim(), apn: apn.trim(), type: type.trim() || 'default', protocol: protocol.trim() || 'IPV4V6', roaming: protocol.trim() || 'IPV4V6' }, 'הגדרת APN נשלחה')}>שליחת APN<//>
-      <${Button} kind="ghost" small onClick=${releaseApn}>שחרור הגדרות APN (ביטול והסרת נעילה)<//>
+      <${Button} kind="ghost" small onClick=${() => run('remove_apn', null, 'בקשת ביטול APN נשלחה')}>ביטול APN מותאם<//>
     </div>
   </div>`;
 }

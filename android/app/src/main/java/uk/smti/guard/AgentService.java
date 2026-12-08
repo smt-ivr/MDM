@@ -43,7 +43,7 @@ public class AgentService extends Service {
             syncNow();
             handler.removeCallbacks(this);
             if (!always() && !quickNext) {
-                // Light mode: one sync and done; the 15-minute alarm wakes us again.
+                // Light mode: one sync and done; the sync_minutes alarm wakes us again.
                 if (live != null) live.stop();
                 handler.postDelayed(() -> stopSelf(), 3000);
                 return;
@@ -101,11 +101,27 @@ public class AgentService extends Service {
         }
     }
 
-    /** Restarts the service every 15 minutes in case the system killed it. */
-    private static void watchdog(Context c) {
+    /**
+     * Wakes the agent every sync_minutes (default 15) so it checks in, and restarts the service if
+     * the system killed it. When sync_minutes is 0 the alarm is cancelled: the device only syncs
+     * manually (opening the app, a boot, or a push) — handy for a manager's own phone to save battery.
+     */
+    static void watchdog(Context c) {
         AlarmManager am = c.getSystemService(AlarmManager.class);
-        am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 15 * 60_000,
-                15 * 60_000, watchdogIntent(c));
+        long min = syncMinutes(c);
+        if (min <= 0) {
+            am.cancel(watchdogIntent(c));
+            return;
+        }
+        long ms = min * 60_000;
+        am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + ms, ms, watchdogIntent(c));
+    }
+
+    /** The configured check-in interval in minutes (default 15, 0 = never). */
+    private static long syncMinutes(Context c) {
+        JSONObject p = Prefs.policy(c);
+        if (p == null) return 15;
+        return p.optLong("sync_minutes", 15);
     }
 
     private static PendingIntent watchdogIntent(Context c) {
@@ -211,6 +227,10 @@ public class AgentService extends Service {
 
     /** Starts or stops following the location according to the policy. */
     private void afterPolicy() {
+        try {
+            watchdog(this); // re-arm (or cancel) the check-in alarm with the current sync_minutes
+        } catch (Throwable ignored) {
+        }
         try {
             JSONObject p = Prefs.policy(this);
             boolean track = p != null && p.optBoolean("track_location", true) && DeviceInfo.canLocate(this);
