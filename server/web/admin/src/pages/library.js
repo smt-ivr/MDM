@@ -3,12 +3,15 @@ import { api, siteUrl } from '../api.js';
 import { html, fullDate, fileSize, useRef, useState } from '../lib.js';
 import { Button, Empty, ErrorBox, Icon, Spinner, confirm, toast, toastError, useLoad } from '../ui.js';
 
-/** Raw APK upload — the endpoint reads the body bytes directly, not JSON. */
+// Plain APK, or a split bundle (base + config splits) packed as a zip.
+const APK_EXT = /\.(apk|apkx|xapk|apks|apkm)$/i;
+
+/** Raw upload — the endpoint reads the body bytes directly, not JSON. */
 async function uploadApk(file) {
   const res = await fetch(siteUrl('/api/admin/library'), {
     method: 'POST',
     credentials: 'same-origin',
-    headers: { 'content-type': 'application/vnd.android.package-archive', 'x-name': encodeURIComponent(file.name.replace(/\.apk$/i, '')) },
+    headers: { 'content-type': 'application/vnd.android.package-archive', 'x-name': encodeURIComponent(file.name.replace(APK_EXT, '')) },
     body: file,
   });
   const data = await res.json().catch(() => ({}));
@@ -25,7 +28,7 @@ export function LibraryPage() {
     const file = e.currentTarget.files?.[0];
     e.currentTarget.value = '';
     if (!file) return;
-    if (!/\.apk$/i.test(file.name)) return toast('נא לבחור קובץ APK', 'error');
+    if (!APK_EXT.test(file.name)) return toast('נא לבחור קובץ APK או חבילת APKX/XAPK', 'error');
     setBusy(true);
     try { await uploadApk(file); toast('הקובץ הועלה'); reload(); }
     catch (err) { toastError(err); } finally { setBusy(false); }
@@ -40,9 +43,9 @@ export function LibraryPage() {
   const files = data?.files || [];
   return html`<div class="page">
     <div class="page-head"><div class="page-title"><h1>התקנות</h1>
-      <span class="muted small">קובצי APK להתקנה מרחוק על המכשירים</span></div>
+      <span class="muted small">קובצי APK או חבילות APKX/XAPK (מותקנות ממוזגות) להתקנה מרחוק על המכשירים</span></div>
       <${Button} kind="primary" icon="upload" loading=${busy} onClick=${() => fileRef.current?.click()}>העלאת APK<//>
-      <input ref=${fileRef} type="file" accept=".apk,application/vnd.android.package-archive" hidden onChange=${onPick} />
+      <input ref=${fileRef} type="file" accept=".apk,.apkx,.xapk,.apks,.apkm,application/vnd.android.package-archive" hidden onChange=${onPick} />
     </div>
 
     <${ErrorBox} error=${error} onRetry=${reload} />
