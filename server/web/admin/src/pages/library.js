@@ -6,22 +6,33 @@ import { Button, Empty, ErrorBox, Icon, Spinner, confirm, toast, toastError, use
 // Plain APK, or a split bundle (base + config splits) packed as a zip.
 const APK_EXT = /\.(apk|apkx|xapk|apks|apkm)$/i;
 
-/** Raw upload — the endpoint reads the body bytes directly, not JSON. */
-async function uploadApk(file) {
-  const res = await fetch(siteUrl('/api/admin/library'), {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'content-type': 'application/vnd.android.package-archive', 'x-name': encodeURIComponent(file.name.replace(APK_EXT, '')) },
-    body: file,
+/** Raw upload via XHR so we can report upload progress (fetch cannot). */
+function uploadApk(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', siteUrl('/api/admin/library'));
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('content-type', 'application/vnd.android.package-archive');
+    xhr.setRequestHeader('x-name', encodeURIComponent(file.name.replace(APK_EXT, '')));
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.upload.onload = () => onProgress(100); // bytes sent; server is now processing
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText); } catch (_) {}
+      if (xhr.status < 200 || xhr.status >= 300 || data.error) reject(new Error(data.error || 'ההעלאה נכשלה'));
+      else resolve(data);
+    };
+    xhr.onerror = () => reject(new Error('ההעלאה נכשלה — בעיית רשת'));
+    xhr.send(file);
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.error) throw new Error(data.error || 'ההעלאה נכשלה');
-  return data;
 }
 
 export function LibraryPage() {
   const { data, error, loading, reload } = useLoad(() => api.get('/library'), []);
   const [busy, setBusy] = useState(false);
+  const [pct, setPct] = useState(0);
   const fileRef = useRef();
 
   const onPick = async (e) => {
@@ -30,8 +41,9 @@ export function LibraryPage() {
     if (!file) return;
     if (!APK_EXT.test(file.name)) return toast('נא לבחור קובץ APK או חבילת APKX/XAPK', 'error');
     setBusy(true);
-    try { await uploadApk(file); toast('הקובץ הועלה'); reload(); }
-    catch (err) { toastError(err); } finally { setBusy(false); }
+    setPct(0);
+    try { await uploadApk(file, setPct); toast('הקובץ הועלה'); reload(); }
+    catch (err) { toastError(err); } finally { setBusy(false); setPct(0); }
   };
 
   const remove = async (f) => {
@@ -44,9 +56,13 @@ export function LibraryPage() {
   return html`<div class="page">
     <div class="page-head"><div class="page-title"><h1>התקנות</h1>
       <span class="muted small">קובצי APK או חבילות APKX/XAPK (מותקנות ממוזגות) להתקנה מרחוק על המכשירים</span></div>
-      <${Button} kind="primary" icon="upload" loading=${busy} onClick=${() => fileRef.current?.click()}>העלאת APK<//>
+      <${Button} kind="primary" icon="upload" loading=${busy} onClick=${() => fileRef.current?.click()}>
+        ${busy ? (pct >= 100 ? 'מעבד…' : `מעלה… ${pct}%`) : 'העלאת APK'}<//>
       <input ref=${fileRef} type="file" accept=".apk,.apkx,.xapk,.apks,.apkm,application/vnd.android.package-archive" hidden onChange=${onPick} />
     </div>
+    ${busy ? html`<div class="upload-bar" role="progressbar" aria-valuenow=${pct} aria-valuemin="0" aria-valuemax="100">
+      <div class="upload-bar-fill ${pct >= 100 ? 'indeterminate' : ''}" style=${pct >= 100 ? '' : `width:${pct}%`}></div>
+    </div>` : null}
 
     <${ErrorBox} error=${error} onRetry=${reload} />
     ${loading && !data ? html`<${Spinner} />` : files.length === 0 ? html`

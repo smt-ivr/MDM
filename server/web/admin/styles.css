@@ -1029,3 +1029,9 @@ kbd { font: 12px/1 var(--font); padding: 3px 6px; border-radius: 5px; border: 1p
 .brand-field { padding: 12px 0; border-top: 1px solid var(--border); }
 .brand-field:first-of-type { border-top: 0; }
 .brand-label { display: block; font-weight: 600; margin-bottom: 2px; }
+
+/* Library upload progress */
+.upload-bar { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin: 10px 0 2px; }
+.upload-bar-fill { height: 100%; background: var(--primary); border-radius: 999px; transition: width .15s ease; }
+.upload-bar-fill.indeterminate { width: 40%; animation: upload-indet 1.1s ease-in-out infinite; }
+@keyframes upload-indet { 0% { margin-inline-start: -40%; } 100% { margin-inline-start: 100%; } }
