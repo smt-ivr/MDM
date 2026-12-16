@@ -109,6 +109,28 @@ public final class DeviceInfo {
             o.put("storageTotal", fs.getTotalBytes());
         } catch (Exception ignored) {
         }
+        // Browser engine (Android System WebView) — the provider package and its version.
+        // Needed to diagnose sites that fingerprint the engine; an old WebView fails modern challenges.
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                android.content.pm.PackageInfo wv = android.webkit.WebView.getCurrentWebViewPackage();
+                if (wv != null) {
+                    o.put("webview", wv.versionName);
+                    o.put("webviewPkg", wv.packageName);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        // CPU architecture (which ABI an installed APK must match) and the security-patch level.
+        try {
+            if (Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0) {
+                o.put("abis", android.text.TextUtils.join(", ", Build.SUPPORTED_ABIS));
+            }
+            if (Build.VERSION.SDK_INT >= 23 && Build.VERSION.SECURITY_PATCH != null) {
+                o.put("securityPatch", Build.VERSION.SECURITY_PATCH);
+            }
+        } catch (Throwable ignored) {
+        }
         return o;
     }
 
