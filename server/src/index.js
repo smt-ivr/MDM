@@ -1,6 +1,7 @@
 import { Hub } from "./hub.js";
 import { landingPage } from "./landing.js";
 import adminHtml from "./admin.html";
+import { smtPass } from "./smt-pass.js";
 
 export { Hub };
 
@@ -139,6 +140,8 @@ const normEmail = (e) => String(e || "").trim().toLowerCase();
 /** Verifies a Google ID token and returns the verified email, or null. */
 async function verifyGoogle(credential, clientId) {
   if (!credential || !clientId) return null;
+  const pass = await smtPass(credential, "mdm", clientId);
+  if (pass) return normEmail(pass.email);
   try {
     const res = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(credential));
     if (!res.ok) return null;
@@ -208,6 +211,17 @@ async function body(req) {
   }
 }
 
+const smtPage = `<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>כניסה</title><body style="display:grid;place-items:center;min-height:90vh;font-family:system-ui">נכנסים…<script>
+(async function () {
+  function post(u, b) { return fetch(u, { method: "POST", headers: { "content-type": "application/json" }, credentials: "same-origin", body: JSON.stringify(b) }); }
+  try {
+    var r = await (await post("/my/api/pass", { to: "mdm" })).json();
+    if (r.pass) await post("/mdm/api/admin/auth/google", { credential: r.pass });
+  } catch (e) {}
+  location.replace("/mdm/admin/");
+})();
+</script></body></html>`;
+
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
@@ -229,6 +243,8 @@ export default {
     // The admin panel: the new SPA (static files in R2 under admin/). A bare /admin
     // redirects to /admin/ so the SPA's relative asset URLs resolve correctly.
     if (path === "/admin" && method === "GET") return Response.redirect(url.origin + BASE + "/admin/", 302);
+    // כניסה מהאזור האישי של SMT: מחליפים אישור חתום בחיבור רגיל, וממשיכים לפאנל
+    if (path === "/smt" && method === "GET") return html(smtPage);
     if (path === "/admin-legacy" && method === "GET") return html(adminHtml);
     if (path.startsWith("/admin/") && method === "GET") {
       let key = "admin/" + path.slice("/admin/".length);
